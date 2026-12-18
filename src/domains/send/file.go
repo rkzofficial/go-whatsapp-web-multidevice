@@ -3,6 +3,7 @@ package send
 import "mime/multipart"
 
 type FileRequest struct {
+	StreamURL bool `json:"-" form:"-" query:"-"`
 	BaseRequest
 	File           *multipart.FileHeader `json:"file" form:"file"`
 	FileURL        *string               `json:"file_url" form:"file_url"`

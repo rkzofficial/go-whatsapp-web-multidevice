@@ -1161,16 +1161,29 @@ func downloadWithImageRetry(ctx context.Context, msg whatsmeow.DownloadableMessa
 	return ctx.Err()
 }
 
-// DownloadMediaToFile streams and verifies WhatsApp media using the same
-// limits for history imports and user downloads. The caller owns the file,
-// including closing and removing partial data on failure.
+type diskDocumentKey struct{}
+
+// WithDiskDocument is only for an explicit, authenticated document fetch.
+// In-memory re-upload recovery keeps its original budget.
+func WithDiskDocument(ctx context.Context) context.Context {
+	return context.WithValue(ctx, diskDocumentKey{}, true)
+}
+
+func downloadBudget(ctx context.Context) int64 {
+	if ctx.Value(diskDocumentKey{}) == true && inlineMediaType(ctx) == "" {
+		return config.WhatsAppDocumentBytes
+	}
+	return config.WhatsappSettingMaxDownloadSize
+}
+
+// DownloadMediaToFile verifies the media on disk. The caller owns cleanup.
 func DownloadMediaToFile(ctx context.Context, client *whatsmeow.Client, mediaFile whatsmeow.DownloadableMessage, file *os.File) error {
 	if mediaFile == nil {
 		return errors.New("media message is missing")
 	}
 	// Refuse by the size the message announces before downloading anything, so
 	// an oversized document is not fetched in full only to be rejected.
-	maxFileSize := config.WhatsappSettingMaxDownloadSize
+	maxFileSize := downloadBudget(ctx)
 	if sized, ok := mediaFile.(interface{ GetFileLength() uint64 }); ok && sized.GetFileLength() > uint64(maxFileSize) {
 		return fmt.Errorf("file size exceeds the maximum limit of %d bytes", maxFileSize)
 	}
@@ -1265,7 +1278,7 @@ const mediaSniffLength = 16 << 10
 // initial download and a phone re-upload need room for PKCS#7 padding, a
 // trailing MAC and the extra byte that detects a stream exceeding the limit.
 func downloadWireLimit(ctx context.Context, encrypted bool) int64 {
-	limit := config.WhatsappSettingMaxDownloadSize
+	limit := downloadBudget(ctx)
 	if inlineMediaType(ctx) != "" {
 		limit = min(limit, InlineMediaMaxBytes)
 	}

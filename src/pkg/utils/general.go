@@ -379,11 +379,21 @@ type MediaDownloadError string
 func (e MediaDownloadError) Error() string { return string(e) }
 
 func downloadMedia(ctx context.Context, rawURL, kind string, dst io.Writer) (string, error) {
+	return downloadMediaBounded(ctx, rawURL, kind, dst, min(config.MediaUploadLimit(kind), config.WhatsappSettingMaxDownloadSize), 30*time.Second)
+}
+
+// DownloadDocumentToFile uses the same URL and redirect checks as small files.
+// The caller owns the private staging file and must remove it on every exit.
+func DownloadDocumentToFile(ctx context.Context, rawURL string, dst *os.File) (string, error) {
+	return downloadMediaBounded(ctx, rawURL, "file", dst, config.WhatsAppDocumentBytes, 30*time.Minute)
+}
+
+func downloadMediaBounded(ctx context.Context, rawURL, kind string, dst io.Writer, maxSize int64, timeout time.Duration) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return "", err
 	}
-	resp, err := doUntrusted(newUntrustedHTTPClient(30*time.Second), req)
+	resp, err := doUntrusted(newUntrustedHTTPClient(timeout), req)
 	if err != nil {
 		return "", err
 	}
@@ -443,7 +453,6 @@ func downloadMedia(ctx context.Context, rawURL, kind string, dst io.Writer) (str
 		}
 	}
 
-	maxSize := min(config.MediaUploadLimit(kind), config.WhatsappSettingMaxDownloadSize)
 	if resp.ContentLength > maxSize {
 		return "", MediaDownloadError(fmt.Sprintf("%s size %d exceeds maximum allowed size %d", kind, resp.ContentLength, maxSize))
 	}

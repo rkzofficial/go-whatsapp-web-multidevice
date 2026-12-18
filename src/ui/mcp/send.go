@@ -145,6 +145,7 @@ func (s *SendHandler) handleSend(ctx context.Context, request mcpg.CallToolReque
 		})
 	case "document":
 		res, err = s.sendService.SendFile(ctx, domainSend.FileRequest{
+			StreamURL:      mediaURL != nil && ctx.Value(inlineMediaAuthKey{}) == true,
 			BaseRequest:    base,
 			ReplyMessageID: &replyID,
 			FileURL:        mediaURL,

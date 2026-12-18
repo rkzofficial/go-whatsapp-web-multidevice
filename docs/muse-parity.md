@@ -19,3 +19,28 @@ Call whatsapp_chat with the following arguments. Omit chat_jid. Use the chat_jid
 ```
 
 Results cover stored message text for the selected account only. They include a total and are ordered newest first. This is a substring scan, with database-specific case folding. It does not search attachment contents. Existing get_messages continues to require a chat. Offset pages can shift while new messages arrive.
+
+## First implementation on muse-v10
+
+| Workflow | Implemented | Remaining verification |
+| --- | --- | --- |
+| Find text in all chats | `whatsapp_chat.search_messages` under `whatsapp:read` | Compare real query results with the old archive |
+| Send a large document | Immediate authenticated `whatsapp_send` with `type=document` and `file_url` stages one private file and uses whatsmeow's reader API | Verify Muse can provide a short-lived URL and preserve the filename |
+| Read a large document | Authenticated `whatsapp_message.download_media` with `return=chunk` and a resumable cursor | Verify Muse consumes structured binary data and reconstructs it without placing it in model context |
+| Inline send | Removed the MCP library's 4 MiB default | JSON, server, client and per-type limits remain |
+
+[WhatsApp documents file sharing up to 2 GB](https://blog.whatsapp.com/reactions-2gb-file-sharing-512-groups). The disk-backed document paths allow up to 2,147,483,648 bytes. Verify the exact accepted boundary with a consenting test recipient before claiming parity. The pinned whatsmeow revision is `6986d8707c02`. See `UploadReader`, `UploadNewsletterReader`, `cbcutil.EncryptStream` and `DownloadToFile`. Direct downloads use the disk path. Expired media recovery, scheduled sends, native image/video handling and legacy REST limits remain separate. Send large arbitrary files as documents when preserving original bytes matters.
+
+MCP POST handlers have a 30-minute deadline. Client and proxy timeouts can be shorter. Check delivery before retrying a timed-out send. Staging and persistent downloads require free disk space. Measure peak disk usage, concurrent transfers, cleanup and memory before deploying. The current chunk API is a fallback for clients that can assemble data programmatically. A direct transfer path is preferable for multi-gigabyte files.
+
+### Local checks
+
+Run from `src/` with Go 1.27.5, FFmpeg with WebP support, cwebp and webpmux.
+
+```sh
+go test ./...
+go vet ./...
+go build -o /tmp/gowa-muse .
+```
+
+Fixtures exercise a 50 MiB HTTP source, a 51 MiB reader with fake WhatsApp uploads, an oversized declared length, signed-URL error handling, staged-file cleanup and byte-for-byte reconstruction above 5 MiB. No live message is needed.

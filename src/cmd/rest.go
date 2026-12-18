@@ -221,7 +221,15 @@ func buildApp(ctx context.Context, svc services) (*fiber.App, error) {
 	registerStoredStatic(app)
 
 	app.Use(middleware.Recovery())
-	app.Use(middleware.RequestTimeout(middleware.DefaultRequestTimeout))
+	defaultDeadline := middleware.RequestTimeout(middleware.DefaultRequestTimeout)
+	transferDeadline := middleware.RequestTimeout(30 * time.Minute)
+	mcpPath := strings.TrimRight(config.AppBasePath, "/") + "/mcp"
+	app.Use(func(c fiber.Ctx) error {
+		if config.McpEnabled && c.Method() == fiber.MethodPost && c.Path() == mcpPath {
+			return transferDeadline(c)
+		}
+		return defaultDeadline(c)
+	})
 	if config.AppDebug {
 		app.Use(logger.New())
 	}

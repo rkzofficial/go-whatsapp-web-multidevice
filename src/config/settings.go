@@ -213,6 +213,10 @@ var (
 	ChatwootRevokeOnDelete = false
 )
 
+// WhatsAppDocumentBytes is the 2 GB file-sharing envelope. Only use it
+// for disk-backed documents, never for buffered JSON or image processing.
+const WhatsAppDocumentBytes int64 = 2 << 30
+
 // MediaUploadLimit returns the maximum bytes per send input across REST,
 // MCP and URL downloads. Non-media fields have no upload allowance.
 func MediaUploadLimit(field string) int64 {

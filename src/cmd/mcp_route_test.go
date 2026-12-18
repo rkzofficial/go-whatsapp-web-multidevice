@@ -287,6 +287,9 @@ func TestMcpOAuthSendGuardsAndIdempotencyKey(t *testing.T) {
 }
 
 func TestMcpDocumentUpload(t *testing.T) {
+	old := config.AppBasicAuthCredential
+	config.AppBasicAuthCredential = []string{"user:secret"}
+	t.Cleanup(func() { config.AppBasicAuthCredential = old })
 	headerDevice := whatsapp.NewDeviceInstance("office", nil, nil)
 	override := whatsapp.NewDeviceInstance("sales", nil, nil)
 	dm := whatsapp.NewDeviceManager(nil, nil, nil)
@@ -342,6 +345,7 @@ func TestMcpDocumentUpload(t *testing.T) {
 	require.Nil(t, probe.request.File)
 	require.NotNil(t, probe.request.FileURL)
 	require.Equal(t, publicURL, *probe.request.FileURL)
+	require.True(t, probe.request.StreamURL)
 	require.Empty(t, probe.request.MIMEType)
 
 	delete(args, "file_url")

@@ -64,6 +64,7 @@ type StarRequest struct {
 }
 
 type DownloadMediaRequest struct {
+	Chunked   bool   `json:"-" form:"-" query:"-"`
 	Inline    bool   `json:"-" form:"-"`
 	MessageID string `json:"message_id" uri:"message_id"`
 	Phone     string `json:"phone" form:"phone"`

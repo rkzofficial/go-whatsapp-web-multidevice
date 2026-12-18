@@ -770,3 +770,32 @@ func (suite *UtilsTestSuite) TestMediaDownloadLimitsAndExtensionlessImages() {
 	suite.ErrorContains(err, "maximum allowed size")
 	suite.Empty(data)
 }
+
+func (suite *UtilsTestSuite) TestDiskDocumentBeyondInlineBudget() {
+	suite.allowLoopbackFetch()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/oversized" {
+			w.Header().Set("Content-Length", fmt.Sprint(config.WhatsAppDocumentBytes+1))
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		block := make([]byte, 1<<20)
+		for i := 0; i < 50; i++ {
+			if _, err := w.Write(block); err != nil {
+				return
+			}
+		}
+	}))
+	defer s.Close()
+	f, err := os.CreateTemp(suite.T().TempDir(), "stage")
+	suite.Require().NoError(err)
+	defer f.Close()
+	_, err = utils.DownloadDocumentToFile(suite.T().Context(), s.URL+"/oversized", f)
+	suite.Require().ErrorContains(err, "maximum allowed")
+	name, err := utils.DownloadDocumentToFile(suite.T().Context(), s.URL+"/sample.pdf?signature=private", f)
+	suite.Require().NoError(err)
+	suite.Equal("sample.pdf", name)
+	info, err := f.Stat()
+	suite.Require().NoError(err)
+	suite.EqualValues(50<<20, info.Size())
+}

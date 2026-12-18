@@ -780,25 +780,35 @@ func (service *serviceSend) SendFile(ctx context.Context, request domainSend.Fil
 		fileName  string
 	)
 
-	if request.FileURL != nil && *request.FileURL != "" {
-		fileBytes, fileName, err = utils.DownloadFileFromURL(ctx, *request.FileURL)
+	var uploadedFile whatsmeow.UploadResponse
+	if request.StreamURL && request.FileURL != nil && *request.FileURL != "" {
+		var head []byte
+		uploadedFile, fileName, head, err = streamDocument(ctx, client, *request.FileURL, dataWaRecipient)
 		if err != nil {
-			return response, pkgError.InternalServerError(fmt.Sprintf("failed to download file from URL: %v", err))
+			return response, err
 		}
-	} else if request.File != nil {
-		fileBytes, err = utils.ReadMultipartFile(request.File)
+		request.MIMEType = resolveDocumentMIME(fileName, head)
+		request.FileURL = nil
+	} else {
+		if request.FileURL != nil && *request.FileURL != "" {
+			fileBytes, fileName, err = utils.DownloadFileFromURL(ctx, *request.FileURL)
+			if err != nil {
+				return response, pkgError.InternalServerError(fmt.Sprintf("failed to download file from URL: %v", err))
+			}
+		} else if request.File != nil {
+			fileBytes, err = utils.ReadMultipartFile(request.File)
+			if err != nil {
+				return response, pkgError.InternalServerError(fmt.Sprintf("failed to read uploaded document: %v", err))
+			}
+			fileName = request.File.Filename
+		}
+
+		// Send to WA server
+		uploadedFile, err = service.uploadMedia(ctx, client, whatsmeow.MediaDocument, fileBytes, dataWaRecipient)
 		if err != nil {
-			return response, pkgError.InternalServerError(fmt.Sprintf("failed to read uploaded document: %v", err))
+			return response, err
 		}
-		fileName = request.File.Filename
 	}
-
-	// Send to WA server
-	uploadedFile, err := service.uploadMedia(ctx, client, whatsmeow.MediaDocument, fileBytes, dataWaRecipient)
-	if err != nil {
-		return response, err
-	}
-
 	msg := &waE2E.Message{DocumentMessage: buildDocumentMessage(request, fileName, fileBytes, uploadedFile)}
 
 	info := service.sendContext(ctx, dataWaRecipient, request.BaseRequest, request.ReplyMessageID)
@@ -818,6 +828,51 @@ func (service *serviceSend) SendFile(ctx context.Context, request domainSend.Fil
 	}
 
 	return mediaReceipt(ts, "Document sent to", request.Phone, dataWaRecipient.String()), nil
+}
+
+type documentUploader interface {
+	UploadReader(context.Context, io.Reader, io.ReadWriteSeeker, whatsmeow.MediaType) (whatsmeow.UploadResponse, error)
+	UploadNewsletterReader(context.Context, io.ReadSeeker, whatsmeow.MediaType) (whatsmeow.UploadResponse, error)
+}
+
+func streamDocument(ctx context.Context, client documentUploader, source string, to types.JID) (whatsmeow.UploadResponse, string, []byte, error) {
+	var upload whatsmeow.UploadResponse
+	file, err := os.CreateTemp("", "gowa-document-*")
+	if err != nil {
+		return upload, "", nil, fmt.Errorf("cannot stage document")
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
+	name, err := utils.DownloadDocumentToFile(ctx, source, file)
+	if err != nil {
+		if safe, ok := errors.AsType[utils.MediaDownloadError](err); ok {
+			return upload, "", nil, safe
+		}
+		return upload, "", nil, errors.New("cannot download document")
+	}
+	return uploadStagedDocument(ctx, client, file, name, to)
+}
+
+func uploadStagedDocument(ctx context.Context, client documentUploader, file *os.File, name string, to types.JID) (whatsmeow.UploadResponse, string, []byte, error) {
+	var upload whatsmeow.UploadResponse
+	head := make([]byte, 512)
+	n, err := file.ReadAt(head, 0)
+	if err != nil && err != io.EOF {
+		return upload, "", nil, fmt.Errorf("cannot inspect document")
+	}
+	if _, err = file.Seek(0, io.SeekStart); err != nil {
+		return upload, "", nil, fmt.Errorf("cannot rewind document")
+	}
+	if to.Server == types.NewsletterServer {
+		upload, err = client.UploadNewsletterReader(ctx, file, whatsmeow.MediaDocument)
+	} else {
+		// whatsmeow supports in-place encryption when both arguments are the same file.
+		upload, err = client.UploadReader(ctx, file, file, whatsmeow.MediaDocument)
+	}
+	if err != nil {
+		return upload, "", nil, &mediaUploadError{cause: err}
+	}
+	return upload, name, head[:n], nil
 }
 
 func buildDocumentMessage(request domainSend.FileRequest, fileName string, fileBytes []byte, uploadedFile whatsmeow.UploadResponse) *waE2E.DocumentMessage {

@@ -28,7 +28,7 @@ const sendSchema = `{
     "allow_reshare": {"type": "boolean", "description": "text/image/video: let viewers reshare the status; requires phone status@broadcast (default false)"},
     "audio_url": {"type": "string", "description": "type=audio: URL of the audio file (fetched server-side)"},
     "ptt": {"type": "boolean", "description": "type=audio: send as voice note (requires ffmpeg server-side, default false)"},
-    "file_url": {"type": "string", "description": "type=document: URL of the file; MIME type and filename derived server-side"},
+    "file_url": {"type": "string", "description": "type=document: prefer file_url for large files. Immediate authenticated sends stage the document on disk. MIME type and filename are derived server-side"},
     "sticker_url": {"type": "string", "description": "type=sticker: URL of an image to convert to a WebP sticker"},
     "content_base64": {"type": "string", "minLength": 1, "description": "image/video/audio/document/sticker: standard base64 file contents. Supply exactly one media source. Base64 and JSON must fit the HTTP body budget. Prefer a media URL for large inputs. Decoded media validation still applies."},
     "filename": {"type": "string", "description": "Optional name for inline media. For documents, the recipient sees the base name."},

@@ -389,6 +389,7 @@ func TestMediaChunksAcrossInlineBoundary(t *testing.T) {
 		if i == 0 {
 			require.NotNil(t, svc.downloaded)
 			require.False(t, svc.downloaded.Inline)
+			require.True(t, svc.downloaded.Chunked)
 			svc.downloaded = nil
 			args["message_id"] = "other"
 			wrong, err := h.handleMessage(ctx, callReq(args))

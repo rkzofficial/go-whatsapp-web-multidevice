@@ -627,7 +627,11 @@ source. The existing URL policy blocks private and loopback addresses by default
 
 This fork uses the HTTP server's request budget (100,000,000 bytes by default)
 for the entire JSON request, including Base64 overhead. The per-type decoded
-limits still apply to inline uploads. See the [Muse plan](docs/muse-parity.md).
+limits still apply to inline uploads. For large documents use an immediate,
+authenticated `whatsapp_send` with `type: "document"` and `file_url` as the only
+media source. GOWA stages the document on disk and uploads it using whatsmeow's
+reader API. Use a short-lived URL reachable by GOWA. See the [Muse plan](docs/muse-parity.md)
+for supported paths and remaining verification.
 
 #### Downloading larger media
 

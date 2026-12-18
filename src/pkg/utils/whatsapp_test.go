@@ -1500,3 +1500,10 @@ func TestDownloadFileStopsAtWireLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestChunkedDocumentBudget(t *testing.T) {
+	ctx := WithDiskDocument(t.Context())
+	require.Equal(t, config.WhatsAppDocumentBytes, downloadWireLimit(ctx, false))
+	require.Equal(t, config.WhatsappSettingMaxDownloadSize, downloadWireLimit(t.Context(), false))
+	require.EqualValues(t, InlineMediaMaxBytes, downloadWireLimit(WithInlineMediaLimit(ctx, "document"), false))
+}

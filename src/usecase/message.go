@@ -1056,7 +1056,11 @@ func (service serviceMessage) DownloadMedia(ctx context.Context, request domainM
 	}
 
 	// Download the media; media expired on the server is re-requested from the phone.
-	extractedMedia, err := service.extractMedia(ctx, client, dateDir, downloadableMsg)
+	downloadCtx := ctx
+	if request.Chunked && !request.Inline && message.MediaType == "document" {
+		downloadCtx = utils.WithDiskDocument(ctx)
+	}
+	extractedMedia, err := service.extractMedia(downloadCtx, client, dateDir, downloadableMsg)
 	if utils.IsExpiredMediaError(err) {
 		extractedMedia, err = service.recoverExpiredMedia(ctx, client, message, dateDir, err)
 	}

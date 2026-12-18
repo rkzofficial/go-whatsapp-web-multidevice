@@ -48,7 +48,7 @@ func (h *MessageHandler) mediaChunk(ctx context.Context, device *whatsapp.Device
 	binding, _ := json.Marshal([]string{oauth.MCPSubject(ctx), basicauth.UsernameFromContext(ctx), device.ID(), device.JID(), phone, id})
 	var part mediaCursor
 	if cursor == "" {
-		media, err := h.messageService.DownloadMedia(ctx, domainMessage.DownloadMediaRequest{MessageID: id, Phone: phone})
+		media, err := h.messageService.DownloadMedia(ctx, domainMessage.DownloadMediaRequest{MessageID: id, Phone: phone, Chunked: true})
 		if err != nil {
 			return mcpg.NewToolResultError(utils.MediaErrorForLog(err).Error())
 		}
