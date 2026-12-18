@@ -106,6 +106,9 @@ func handleClientEvent(ctx context.Context, instance *DeviceInstance, client *wh
 	case *events.HistorySync:
 		handleHistorySync(ctx, evt, chatStorageRepo, client)
 	case *events.AppState:
+		if chatStorageRepo != nil && evt.SyncActionValue != nil {
+			storeSyncedCall(ctx, chatStorageRepo, client, evt.GetCallLogAction().GetCallLogRecord())
+		}
 		handleAppState(ctx, evt, device.JID(), client)
 	case *events.GroupInfo:
 		handleGroupInfo(ctx, evt, device.JID(), client)

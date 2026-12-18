@@ -75,8 +75,14 @@ func (s serviceChat) ResolveRecipient(ctx context.Context, query string, limit, 
 	if err != nil {
 		return empty, err
 	}
+	digits := strings.TrimPrefix(query, "+")
+	numeric := digits != "" && strings.Trim(digits, "0123456789") == ""
 	matches := map[string]chat.Recipient{}
 	add := func(jid, name string) {
+		// Group IDs and LIDs can contain a phone number by coincidence.
+		if numeric && !strings.HasSuffix(jid, "@"+types.DefaultUserServer) {
+			return
+		}
 		if !historyJID.MatchString(jid) {
 			return
 		}

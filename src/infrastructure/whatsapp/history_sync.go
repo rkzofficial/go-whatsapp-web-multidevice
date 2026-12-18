@@ -34,11 +34,14 @@ func processHistorySync(ctx context.Context, data *waHistorySync.HistorySync, ch
 		return nil
 	}
 
+	for _, record := range data.GetCallLogRecords() {
+		storeSyncedCall(ctx, chatStorageRepo, client, record)
+	}
 	syncType := data.GetSyncType()
 	log.Infof("Processing history sync type: %s", syncType.String())
 
 	switch syncType {
-	case waHistorySync.HistorySync_INITIAL_BOOTSTRAP, waHistorySync.HistorySync_RECENT, waHistorySync.HistorySync_ON_DEMAND:
+	case waHistorySync.HistorySync_INITIAL_BOOTSTRAP, waHistorySync.HistorySync_RECENT, waHistorySync.HistorySync_FULL, waHistorySync.HistorySync_ON_DEMAND:
 		// Process conversation messages. ON_DEMAND is the phone's reply to a
 		// history sync request built with Client.BuildHistorySyncRequest (older
 		// messages fetched on demand, e.g. "load older messages"); it carries
@@ -160,7 +163,8 @@ func processConversationMessages(ctx context.Context, data *waHistorySync.Histor
 			EphemeralExpiration: ephemeralExpiration,
 		}
 
-		if data.GetSyncType() != waHistorySync.HistorySync_ON_DEMAND || mergeOnDemandChat(chatStorageRepo, chat) {
+		historical := data.GetSyncType() == waHistorySync.HistorySync_ON_DEMAND || data.GetSyncType() == waHistorySync.HistorySync_FULL
+		if !historical || mergeOnDemandChat(chatStorageRepo, chat) {
 			if err := StoreChatWithGroupSubject(ctx, chatStorageRepo, chat); err != nil {
 				log.Warnf("Failed to store chat %s: %v", chatJID, err)
 				continue

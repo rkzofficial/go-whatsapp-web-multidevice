@@ -75,6 +75,14 @@ func messageMetadata(message *domainChatStorage.Message, msg *waE2E.Message) {
 	message.MediaType, message.Filename, message.URL, message.DirectPath, message.MediaKey,
 		message.FileSHA256, message.FileEncSHA256, message.FileLength = utils.ExtractMediaInfo(msg)
 	message.ContextMetadata = utils.ExtractContextMetadata(msg)
+	if call := utils.UnwrapMessage(msg).GetCallLogMesssage(); call != nil {
+		outcome := ""
+		if call.CallOutcome != nil {
+			outcome = call.GetCallOutcome().String()
+		}
+		setCallLog(message, message.ID, "message", outcome, call.IsVideo, call.DurationSecs)
+		return
+	}
 	if message.Content == "" && len(utils.ReplyChoices(utils.UnwrapMessage(msg))) > 0 {
 		message.Content = "[Interactive options]"
 	}

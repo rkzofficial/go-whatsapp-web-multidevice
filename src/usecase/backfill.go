@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -119,6 +120,13 @@ func waitForOlder(ctx context.Context, src historySource, jid string, sent chat.
 		case <-ticker.C:
 			next, err := src.HistoryCoverage(ctx, jid)
 			if err != nil {
+				// The final tick can overlap cancellation of the database query.
+				if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == context.DeadlineExceeded {
+					return next, "no_progress"
+				}
+				if ctx.Err() == context.Canceled {
+					return next, "cancelled"
+				}
 				return next, "coverage_failed"
 			}
 			if !next.HasAnchor {

@@ -53,3 +53,16 @@ func TestMuseBackfill(t *testing.T) {
 	require.Error(t, err)
 	require.Len(t, f.requests, 1)
 }
+
+type deadlineHistory struct{ historyFixture }
+
+func (*deadlineHistory) HistoryCoverage(ctx context.Context, _ string) (chat.HistoryCoverageResponse, error) {
+	<-ctx.Done()
+	return chat.HistoryCoverageResponse{}, ctx.Err()
+}
+func TestHistoryPollDuringDeadline(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Millisecond)
+	defer cancel()
+	_, reason := waitForOlder(ctx, &deadlineHistory{}, "123@g.us", chat.RequestChatHistoryResponse{AnchorTimestamp: time.Now().Format(time.RFC3339)}, time.Millisecond)
+	require.Equal(t, "no_progress", reason)
+}

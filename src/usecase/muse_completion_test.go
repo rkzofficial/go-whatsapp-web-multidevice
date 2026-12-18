@@ -55,6 +55,13 @@ func TestMuseRecipientAndCache(t *testing.T) {
 	results, err = service.ResolveRecipient(scopeContext(scopeDeviceB), "ada", 10, 0)
 	require.NoError(t, err)
 	require.Empty(t, results.Data)
+	for _, jid := range []string{"15550100001-123456@g.us", "215550100001@lid"} {
+		require.NoError(t, f.repo.StoreChat(&storage.Chat{DeviceID: scopeDeviceA, JID: jid, Name: jid, LastMessageTime: time.Now()}))
+	}
+	results, err = service.ResolveRecipient(ctx, "15550100001", 10, 0)
+	require.NoError(t, err)
+	require.Len(t, results.Data, 1)
+	require.Equal(t, "15550100001@s.whatsapp.net", results.Data[0].JID)
 	old := config.PathMedia
 	config.PathMedia = t.TempDir()
 	t.Cleanup(func() { config.PathMedia = old })
