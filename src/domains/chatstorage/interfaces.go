@@ -86,6 +86,7 @@ type StarStore interface {
 }
 
 type ArchiveReader interface {
+	MessageChanges(ctx context.Context, device, since string, limit int) (chat.ChangePage, error)
 	StoredPolls(context.Context, string, chat.ArchiveQuery) ([]chat.StoredPoll, error)
 	StoredEdits(context.Context, string, chat.ArchiveQuery) ([]chat.StoredEdit, error)
 	ObservedLists(context.Context, string, chat.ArchiveQuery) ([]chat.ListObservation, error)

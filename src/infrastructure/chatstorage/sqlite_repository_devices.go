@@ -88,6 +88,9 @@ func (r *SQLRepository) PurgeDeviceData(deviceID string, partitions ...string) e
 			"DELETE FROM muse_lists WHERE device_id = ?",
 			"DELETE FROM messages WHERE device_id = ?",
 			"DELETE FROM chats WHERE device_id = ?",
+			// Deleting messages above fires journal triggers. Remove these rows last.
+			"DELETE FROM muse_changes WHERE device_id = ?",
+			"DELETE FROM muse_streams WHERE device_id = ?",
 		} {
 			if _, err := r.bind(query).exec(tx, key); err != nil {
 				return fmt.Errorf("purge device data (%s): %w", query, err)

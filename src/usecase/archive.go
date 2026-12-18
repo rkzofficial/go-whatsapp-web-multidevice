@@ -3,6 +3,7 @@ package usecase
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/domains/chat"
 )
@@ -34,4 +35,27 @@ func (s serviceChat) ObservedLists(ctx context.Context, q chat.ArchiveQuery) ([]
 		return nil, err
 	}
 	return s.chatStorageRepo.ObservedLists(ctx, device, q)
+}
+
+// Resolve the storage account once so a long poll cannot cross a re-pairing.
+func (s serviceChat) MessageChanges(ctx context.Context, since string, limit, wait int) (chat.ChangePage, error) {
+	device, err := archiveAccount(ctx, chat.ArchiveQuery{Limit: limit})
+	if err != nil {
+		return chat.ChangePage{}, err
+	}
+	if wait < 0 || wait > 60 {
+		return chat.ChangePage{}, errors.New("wait must be between 0 and 60 seconds")
+	}
+	deadline := time.Now().Add(time.Duration(wait) * time.Second)
+	for {
+		page, err := s.chatStorageRepo.MessageChanges(ctx, device, since, limit)
+		if err != nil || len(page.Changes) > 0 || since == "" || time.Until(deadline) <= 0 {
+			return page, err
+		}
+		select {
+		case <-ctx.Done():
+			return chat.ChangePage{}, ctx.Err()
+		case <-time.After(min(time.Second, time.Until(deadline))):
+		}
+	}
 }

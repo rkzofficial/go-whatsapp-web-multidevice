@@ -492,5 +492,7 @@ func (r *SQLRepository) getMigrations() []string {
 		contactLabelMigration,
 		// Migration 67: observed Lists and explicit associations.
 		observedListsMigration,
+		// Migration 68: per-account incremental message journal.
+		sqliteChangeMigration,
 	}
 }

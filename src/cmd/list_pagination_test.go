@@ -244,6 +244,18 @@ func TestMuseArchive(t *testing.T) {
 	checkListPage(t, page, "id", nil, 25, 0, 0)
 	flags := call("office", `{"action":"search_messages","starred_only":true,"forwarded_only":true}`, false)
 	checkListPage(t, flags, "id", []string{"office-02"}, 25, 0, 1)
+	snapshot := call("sales", `{"action":"message_checkpoint"}`, false)
+	checkpoint := snapshot["next_checkpoint"].(string)
+	require.NotEmpty(t, checkpoint)
+	incremental := fmt.Sprintf(`{"action":"message_changes","since":%q}`, checkpoint)
+	require.Empty(t, call("sales", incremental, false)["changes"])
+	call("office", incremental, true)
+	pageChanges := call("sales", `{"action":"message_changes","since":"beginning","limit":1}`, false)
+	require.Equal(t, true, pageChanges["has_more"])
+	require.Len(t, pageChanges["changes"], 1)
+	for _, args := range []string{`{"action":"lists"}`, `{"action":"list_members","label_id":"alpha"}`, `{"action":"message_edits","chat_jid":"12025550000","message_id":"sales-00"}`, `{"action":"list_polls"}`, `{"action":"poll_info","chat_jid":"12025550000","message_id":"sales-00"}`} {
+		require.Empty(t, call("sales", args, false)["data"])
+	}
 	plan := call("sales", `{"action":"history_plan","limit":2}`, false)
 	require.Equal(t, []any{pageTestJID(0)}, plan["ready_chat_jids"])
 	entries := plan["data"].([]any)

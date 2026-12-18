@@ -112,6 +112,12 @@ func TestSchemas(t *testing.T) {
 		{"schedule get missing id", scheduleSchema, `{"action":"get"}`, true},
 
 		// ---- whatsapp_message ----
+		{"community needs child", groupSchema, `{"action":"community_link","community_id":"123@g.us"}`, true},
+		{"profile image required", userSchema, `{"action":"set_avatar"}`, true},
+		{"poll requires chat", chatSchema, `{"action":"poll_info","message_id":"a"}`, true},
+		{"checkpoint required", chatSchema, `{"action":"message_changes"}`, true},
+		{"batch duplicate", messageSchema, `{"action":"download_media_batch","phone":"123","message_ids":["one","one"]}`, true},
+		{"batch separate IDs", messageSchema, `{"action":"download_media_batch","phone":"123","message_ids":["one","two"]}`, false},
 		{"binary upload ticket", sendSchema, `{"type":"prepare_upload","filename":"example","file_size":5,"phone":"123","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`, false},
 		{"incomplete upload ticket", sendSchema, `{"type":"prepare_upload","filename":"example","file_size":5,"phone":"123"}`, true},
 		{"staged document", sendSchema, `{"type":"document","phone":"123","upload_token":"token"}`, false},

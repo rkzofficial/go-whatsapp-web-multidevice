@@ -26,7 +26,7 @@ var toolScopes = map[string]map[string]string{
 		"revoke": oauth.ScopeDelete, "delete": oauth.ScopeDelete,
 	},
 	"whatsapp_chat": {
-		"lists": oauth.ScopeRead, "list_members": oauth.ScopeRead, "message_edits": oauth.ScopeRead, "list_polls": oauth.ScopeRead, "poll_info": oauth.ScopeRead,
+		"message_checkpoint": oauth.ScopeRead, "message_changes": oauth.ScopeRead, "lists": oauth.ScopeRead, "list_members": oauth.ScopeRead, "message_edits": oauth.ScopeRead, "list_polls": oauth.ScopeRead, "poll_info": oauth.ScopeRead,
 		"list_chats": oauth.ScopeRead, "list_contacts": oauth.ScopeRead, "contact_labels": oauth.ScopeRead,
 		"set_alias": oauth.ScopeManage, "remove_alias": oauth.ScopeManage, "add_tag": oauth.ScopeManage, "remove_tag": oauth.ScopeManage, "get_messages": oauth.ScopeRead, "search_messages": oauth.ScopeRead,
 		"message_context": oauth.ScopeRead, "export_messages": oauth.ScopeRead, "history_plan": oauth.ScopeRead, "history_gaps": oauth.ScopeRead, "history_coverage": oauth.ScopeRead, "list_calls": oauth.ScopeRead,

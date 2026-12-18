@@ -30,3 +30,17 @@ type ListObservation struct {
 	Removed    bool   `json:"-"`
 	ObservedMS int64  `json:"observed_ms"`
 }
+
+type MessageChange struct {
+	Sequence    int64  `json:"sequence"`
+	Operation   string `json:"operation"`
+	ChatJID     string `json:"chat_jid"`
+	MessageID   string `json:"message_id"`
+	MessageTime string `json:"message_time"`
+	RecordedMS  int64  `json:"recorded_ms"`
+}
+type ChangePage struct {
+	Changes []MessageChange `json:"changes"`
+	Next    string          `json:"next_checkpoint"`
+	More    bool            `json:"has_more"`
+}

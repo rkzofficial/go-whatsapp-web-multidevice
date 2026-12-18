@@ -7,6 +7,7 @@ import (
 
 // IChatUsecase defines the interface for chat-related operations
 type IChatUsecase interface {
+	MessageChanges(ctx context.Context, since string, limit, wait int) (ChangePage, error)
 	StoredPolls(context.Context, ArchiveQuery) ([]StoredPoll, error)
 	StoredEdits(context.Context, ArchiveQuery) ([]StoredEdit, error)
 	ObservedLists(context.Context, ArchiveQuery) ([]ListObservation, error)
