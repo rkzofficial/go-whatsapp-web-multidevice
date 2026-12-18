@@ -24,10 +24,14 @@ func ValidateListChats(ctx context.Context, request *domainChat.ListChatsRequest
 }
 
 func ValidateGetChatMessages(ctx context.Context, request *domainChat.GetChatMessagesRequest) error {
+	if request.AnchorID != "" && (request.AcrossChats || request.Before < 0 || request.Before > 100 || request.After < 0 || request.After > 100 || request.Offset != 0 || request.Search != "" || request.IsFromMe != nil || request.MediaOnly || request.MessageType != "" || request.SenderJID != "" || request.StartTime != nil || request.EndTime != nil) {
+		return pkgError.ValidationError("context needs a single chat, an anchor and 0-100 rows on each side without filters")
+	}
 	if request.AcrossChats {
 		request.Search = strings.TrimSpace(request.Search)
 	}
 	err := validation.ValidateStructWithContext(ctx, request,
+		validation.Field(&request.MessageType, validation.In("text", "image", "audio", "ptt", "video", "document", "sticker", "call")),
 		validation.Field(&request.ChatJID, validation.When(request.AcrossChats, validation.Empty).Else(validation.Required)),
 		validation.Field(&request.Search, validation.When(request.AcrossChats, validation.Required, validation.Length(1, 512))),
 		listLimit(&request.Limit),
@@ -141,6 +145,13 @@ func ValidateDeleteChat(ctx context.Context, request domainChat.DeleteChatReques
 		validation.Field(&request.ChatJID, validation.Required, validation.Match(deletableChat)),
 	); err != nil {
 		return pkgError.ValidationError(err.Error())
+	}
+	return nil
+}
+
+func ValidateMuteChat(request domainChat.MuteChatRequest) error {
+	if strings.TrimSpace(request.ChatJID) == "" || request.Seconds < 0 || int64(request.Seconds) > 9223372036 || (!request.Muted && request.Seconds != 0) {
+		return pkgError.ValidationError("invalid chat or mute duration")
 	}
 	return nil
 }

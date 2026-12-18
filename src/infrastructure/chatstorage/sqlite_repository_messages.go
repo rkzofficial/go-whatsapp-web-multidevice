@@ -308,6 +308,33 @@ func (r *SQLRepository) filteredMessagesQuery(filter *domainChatStorage.MessageF
 		args = append(args, filter.Search)
 	}
 
+	if filter.SenderJID != "" {
+		parts = append(parts, " AND sender = ?")
+		args = append(args, filter.SenderJID)
+	}
+	switch filter.MessageType {
+	case "":
+	case "text":
+		parts = append(parts, " AND COALESCE(media_type, '') IN ('', 'text')")
+	default:
+		parts = append(parts, " AND media_type = ?")
+		args = append(args, filter.MessageType)
+	}
+	if filter.AnchorID != "" {
+		if filter.AcrossChats || filter.ChatJID == "" || filter.Before < 0 || filter.Before > 100 || filter.After < 0 || filter.After > 100 {
+			return "", nil, fmt.Errorf("invalid context window")
+		}
+		// The timestamp alone is ambiguous. Scope every index lookup by account and chat.
+		parts = append(parts, ` AND id IN (
+ WITH anchor AS (SELECT timestamp,id FROM messages WHERE device_id=? AND chat_jid=? AND id=?),
+ older AS (SELECT id FROM messages WHERE device_id=? AND chat_jid=?
+ AND (timestamp,id)<(SELECT timestamp,id FROM anchor) ORDER BY timestamp DESC,id DESC LIMIT ?),
+ newer AS (SELECT id FROM messages WHERE device_id=? AND chat_jid=?
+ AND (timestamp,id)>(SELECT timestamp,id FROM anchor) ORDER BY timestamp,id LIMIT ?)
+ SELECT id FROM older UNION ALL SELECT id FROM anchor UNION ALL SELECT id FROM newer)`)
+		args = append(args, filter.DeviceID, filter.ChatJID, filter.AnchorID, filter.DeviceID, filter.ChatJID, filter.Before, filter.DeviceID, filter.ChatJID, filter.After)
+	}
+
 	// Timestamps are stored as UTC text and compared as strings, so bounds must be UTC too.
 	if filter.StartTime != nil {
 		parts = append(parts, " AND timestamp >= ?")
@@ -329,8 +356,12 @@ func (r *SQLRepository) filteredMessagesQuery(filter *domainChatStorage.MessageF
 	}
 
 	if !count {
-		parts = append(parts, " ORDER BY timestamp DESC, id DESC, chat_jid DESC")
-		if filter.Limit > 0 {
+		if filter.OldestFirst || filter.AnchorID != "" {
+			parts = append(parts, " ORDER BY timestamp ASC, id ASC, chat_jid ASC")
+		} else {
+			parts = append(parts, " ORDER BY timestamp DESC, id DESC, chat_jid DESC")
+		}
+		if filter.AnchorID == "" && filter.Limit > 0 {
 			filter.Limit = min(filter.Limit, 1000)
 			parts = append(parts, " LIMIT ? OFFSET ?")
 			args = append(args, filter.Limit, max(0, filter.Offset))

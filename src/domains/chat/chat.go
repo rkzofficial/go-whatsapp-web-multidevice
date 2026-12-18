@@ -18,15 +18,20 @@ type ListChatsResponse struct {
 }
 
 type GetChatMessagesRequest struct {
-	AcrossChats bool    `json:"-" query:"-" form:"-"`
-	ChatJID     string  `json:"chat_jid" uri:"chat_jid"`
-	Limit       int     `json:"limit" query:"limit"`
-	Offset      int     `json:"offset" query:"offset"`
-	StartTime   *string `json:"start_time" query:"start_time"`
-	EndTime     *string `json:"end_time" query:"end_time"`
-	MediaOnly   bool    `json:"media_only" query:"media_only"`
-	IsFromMe    *bool   `json:"is_from_me" query:"is_from_me"`
-	Search      string  `json:"search" query:"search"`
+	SenderJID     string  `json:"-" query:"-" form:"-"`
+	MessageType   string  `json:"-" query:"-" form:"-"`
+	OldestFirst   bool    `json:"-" query:"-" form:"-"`
+	AnchorID      string  `json:"-" query:"-" form:"-"`
+	Before, After int     `json:"-" query:"-" form:"-"`
+	AcrossChats   bool    `json:"-" query:"-" form:"-"`
+	ChatJID       string  `json:"chat_jid" uri:"chat_jid"`
+	Limit         int     `json:"limit" query:"limit"`
+	Offset        int     `json:"offset" query:"offset"`
+	StartTime     *string `json:"start_time" query:"start_time"`
+	EndTime       *string `json:"end_time" query:"end_time"`
+	MediaOnly     bool    `json:"media_only" query:"media_only"`
+	IsFromMe      *bool   `json:"is_from_me" query:"is_from_me"`
+	Search        string  `json:"search" query:"search"`
 }
 
 type GetChatMessagesResponse struct {
@@ -138,4 +143,19 @@ type ArchiveChatResponse struct {
 
 type DeleteChatRequest struct {
 	ChatJID string `json:"chat_jid" uri:"chat_jid"`
+}
+
+type HistoryCoverageResponse struct {
+	ChatJID    string `json:"chat_jid"`
+	OldestID   string `json:"oldest_id,omitempty"`
+	OldestTime string `json:"oldest_time,omitempty"`
+	NewestID   string `json:"newest_id,omitempty"`
+	NewestTime string `json:"newest_time,omitempty"`
+	HasAnchor  bool   `json:"has_anchor"`
+}
+
+type MuteChatRequest struct {
+	ChatJID string
+	Muted   bool
+	Seconds int
 }

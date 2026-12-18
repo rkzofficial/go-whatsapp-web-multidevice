@@ -75,6 +75,8 @@ func TestMcpOAuthScopesLimitTools(t *testing.T) {
 	assert.NotContains(t, scoped, "whatsapp_send", "send has no read action")
 	assert.Contains(t, toolNames(call(basic, toolsListRPC)), "whatsapp_send")
 
+	mute := call(bearer, `{"jsonrpc":"2.0","id":30,"method":"tools/call","params":{"name":"whatsapp_chat","arguments":{"action":"mute","chat_jid":"123@g.us","mute_seconds":60}}}`)
+	require.Contains(t, mute["result"].(map[string]any)["content"].([]any)[0].(map[string]any)["text"], "whatsapp_chat mute requires whatsapp:manage")
 	revoke := call(bearer, `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"whatsapp_message","arguments":{"action":"revoke","phone":"628","message_id":"X"}}}`)
 	result := revoke["result"].(map[string]any)
 	assert.Equal(t, true, result["isError"])

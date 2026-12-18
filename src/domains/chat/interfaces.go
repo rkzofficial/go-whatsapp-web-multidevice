@@ -6,6 +6,8 @@ import (
 
 // IChatUsecase defines the interface for chat-related operations
 type IChatUsecase interface {
+	HistoryCoverage(ctx context.Context, chatJID string) (HistoryCoverageResponse, error)
+	MuteChat(ctx context.Context, request MuteChatRequest) error
 	ListChats(ctx context.Context, request ListChatsRequest) (response ListChatsResponse, err error)
 	GetChatMessages(ctx context.Context, request GetChatMessagesRequest) (response GetChatMessagesResponse, err error)
 	PinChat(ctx context.Context, request PinChatRequest) (response PinChatResponse, err error)

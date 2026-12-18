@@ -172,13 +172,15 @@ func (service serviceChat) GetChatMessages(ctx context.Context, request domainCh
 	// Create message filter from request
 	filter := &domainChatStorage.MessageFilter{
 		AcrossChats: request.AcrossChats,
-		DeviceID:    deviceID,
-		Search:      request.Search,
-		ChatJID:     request.ChatJID,
-		Limit:       request.Limit,
-		Offset:      request.Offset,
-		MediaOnly:   request.MediaOnly,
-		IsFromMe:    request.IsFromMe,
+		SenderJID:   request.SenderJID, MessageType: request.MessageType, OldestFirst: request.OldestFirst,
+		AnchorID: request.AnchorID, Before: request.Before, After: request.After,
+		DeviceID:  deviceID,
+		Search:    request.Search,
+		ChatJID:   request.ChatJID,
+		Limit:     request.Limit,
+		Offset:    request.Offset,
+		MediaOnly: request.MediaOnly,
+		IsFromMe:  request.IsFromMe,
 	}
 
 	// Parse time filters if provided
@@ -204,12 +206,20 @@ func (service serviceChat) GetChatMessages(ctx context.Context, request domainCh
 		return response, err
 	}
 
-	totalCount, err := service.chatStorageRepo.GetFilteredMessageCount(filter)
-	if err != nil {
-		logrus.WithError(err).WithField("chat_jid", request.ChatJID).Error("Failed to get message count")
-		return response, err
-	}
+	totalCount := int64(len(messages))
+	if request.AnchorID != "" {
+		if len(messages) == 0 {
+			return response, fmt.Errorf("message not found in selected chat")
+		}
+		request.Limit = request.Before + 1 + request.After
+	} else {
+		totalCount, err = service.chatStorageRepo.GetFilteredMessageCount(filter)
+		if err != nil {
+			logrus.WithError(err).WithField("chat_jid", request.ChatJID).Error("Failed to get message count")
+			return response, err
+		}
 
+	}
 	// Convert entities to domain objects
 	deviceDisplayName := ""
 	if instance, ok := whatsapp.DeviceFromContext(ctx); ok && instance != nil {
@@ -748,4 +758,47 @@ func formatTimestamp(t time.Time) string {
 		return t.Format(time.RFC3339)
 	}
 	return t.In(config.AppLocation).Format(time.RFC3339)
+}
+
+// HistoryCoverage describes stored anchors only. It cannot establish completeness.
+func (service serviceChat) HistoryCoverage(ctx context.Context, jid string) (domainChat.HistoryCoverageResponse, error) {
+	out := domainChat.HistoryCoverageResponse{ChatJID: jid}
+	device := storageDeviceID(ctx)
+	if device == "" || strings.TrimSpace(jid) == "" {
+		return out, fmt.Errorf("device and chat are required")
+	}
+	first, err := service.chatStorageRepo.GetOldestMessageByDevice(device, jid)
+	if err != nil {
+		return out, err
+	}
+	if first == nil {
+		return out, nil
+	}
+	out.OldestID = first.ID
+	out.OldestTime = formatTimestamp(first.Timestamp)
+	out.HasAnchor = first.ID != ""
+	last, err := service.chatStorageRepo.GetNewestMessageAnchor(ctx, device, jid)
+	if err != nil {
+		return out, err
+	}
+	if last != nil {
+		out.NewestID = last.ID
+		out.NewestTime = formatTimestamp(last.Timestamp)
+	}
+	return out, nil
+}
+
+func (service serviceChat) MuteChat(ctx context.Context, request domainChat.MuteChatRequest) error {
+	if err := validations.ValidateMuteChat(request); err != nil {
+		return err
+	}
+	client := whatsapp.ClientFromContext(ctx)
+	if client == nil {
+		return pkgError.ErrWaCLI
+	}
+	target, err := utils.ValidateJidWithLoginContext(ctx, client, request.ChatJID)
+	if err != nil {
+		return err
+	}
+	return client.SendAppState(ctx, appstate.BuildMute(target, request.Muted, time.Duration(request.Seconds)*time.Second))
 }

@@ -3,6 +3,7 @@ package mcp
 import (
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/config"
 	domainApp "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/app"
+	domainCall "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/call"
 	domainChat "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/chat"
 	domainGroup "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/group"
 	domainMessage "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/message"
@@ -15,6 +16,7 @@ import (
 // Deps carries the usecase instances the MCP tools call — the same instances
 // the REST handlers hold, so both surfaces share one whatsmeow session.
 type Deps struct {
+	Call       domainCall.ICallUsecase
 	App        domainApp.IAppUsecase
 	Send       domainSend.ISendUsecase
 	Schedule   domainSend.IScheduleUsecase
@@ -42,7 +44,9 @@ func NewServer(deps Deps, resolver deviceResolver) *server.MCPServer {
 	InitMcpSend(deps.Send, resolver).AddSendTools(s)
 	InitMcpSchedule(deps.Schedule, resolver).AddScheduleTools(s)
 	InitMcpMessage(deps.Message, resolver).AddMessageTools(s)
-	InitMcpChat(deps.Chat, deps.User, resolver).AddChatTools(s)
+	chat := InitMcpChat(deps.Chat, deps.User, resolver)
+	chat.calls = deps.Call
+	chat.AddChatTools(s)
 	InitMcpGroup(deps.Group, resolver).AddGroupTools(s)
 	InitMcpApp(deps.App, resolver).AddAppTools(s)
 	InitMcpNewsletter(deps.Newsletter, resolver).AddNewsletterTools(s)

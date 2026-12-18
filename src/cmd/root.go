@@ -13,7 +13,6 @@ import (
 	"go.mau.fi/whatsmeow/store/sqlstore"
 
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/config"
-	domainCall "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/call"
 	domainChatStorage "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/chatstorage"
 	domainDevice "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/device"
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/domains/send"
@@ -35,7 +34,6 @@ import (
 type services struct {
 	uimcp.Deps
 	Blast           send.IBlastUsecase
-	Call            domainCall.ICallUsecase
 	Device          domainDevice.IDeviceUsecase
 	dm              *whatsapp.DeviceManager
 	repo            domainChatStorage.IChatStorageRepository
@@ -941,6 +939,7 @@ func initApp(ctx context.Context) services {
 	}()
 	return services{
 		Deps: uimcp.Deps{
+			Call:       usecase.NewCallService(repo),
 			App:        app,
 			Chat:       usecase.NewChatService(repo),
 			Send:       usecase.NewScheduledSendService(send, scheduler),
@@ -950,7 +949,7 @@ func initApp(ctx context.Context) services {
 			Group:      usecase.NewGroupService(),
 			Newsletter: usecase.NewNewsletterService(),
 		},
-		Call:            usecase.NewCallService(repo),
+
 		Device:          usecase.NewDeviceService(dm, app, whatsapp.NotifyDeviceEvent),
 		dm:              dm,
 		repo:            repo,

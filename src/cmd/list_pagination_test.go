@@ -78,7 +78,7 @@ func newPaginationTestApp(t *testing.T) *fiber.App {
 	app := fiber.New()
 	chat := usecase.NewChatService(repo)
 	schedule := usecase.NewScheduleService(repo, nil, dm, t.TempDir())
-	mcp.Register(app, dm, mcp.Deps{Chat: chat, Schedule: schedule})
+	mcp.Register(app, dm, mcp.Deps{Chat: chat, Schedule: schedule, Call: usecase.NewCallService(repo)})
 	api := app.Group("", middleware.DeviceMiddleware(dm))
 	rest.InitRestChat(api, chat)
 	rest.InitRestSchedule(api, schedule)
@@ -147,7 +147,7 @@ func TestListPaginationAcrossTransports(t *testing.T) {
 	chats := listRoute{"/chats", "whatsapp_chat", "list_chats", "jid"}
 	history := listRoute{"/chat/" + pageTestJID(0) + "/messages", "whatsapp_chat", "get_messages", "id"}
 	schedules := listRoute{"/send/schedules", "whatsapp_schedule", "list", "id"}
-	calls := listRoute{"/call/logs", "", "", "id"}
+	calls := listRoute{"/call/logs", "whatsapp_chat", "list_calls", "id"}
 	for _, r := range []listRoute{chats, history, schedules, calls} {
 		t.Run(r.path, func(t *testing.T) {
 			for _, device := range []struct {
@@ -206,4 +206,42 @@ func TestListPaginationAcrossTransports(t *testing.T) {
 		page := history.read(t, app, "office", map[string]any{"media_only": true, "search": "invoice", "offset": 10})
 		checkListPage(t, page, history.key, []string{"office-04", "office-02"}, 25, 10, 12)
 	})
+}
+
+func TestMuseArchive(t *testing.T) {
+	app := newPaginationTestApp(t)
+	t.Cleanup(func() { require.NoError(t, app.Shutdown()) })
+	call := func(device, raw string, wantError bool) map[string]any {
+		t.Helper()
+		rpc := fmt.Sprintf(`{"jsonrpc":"2.0","id":12,"method":"tools/call","params":{"name":"whatsapp_chat","arguments":%s}}`, raw)
+		_, res := mcpRPCOnDevice(t, app, rpc, false, device)
+		require.Contains(t, res, "result")
+		result := res["result"].(map[string]any)
+		if wantError {
+			require.Equal(t, true, result["isError"])
+			return nil
+		}
+		require.NotEqual(t, true, result["isError"], "%v", result)
+		return result["structuredContent"].(map[string]any)
+	}
+	// Both accounts share the chat JID. All 26 rows share the same timestamp
+	// and the call chat duplicates each ID.
+	const around = `{"action":"message_context","chat_jid":"12025550000","message_id":"office-02","before":1,"after":2}`
+	checkListPage(t, call("office", around, false), "id", []string{"office-01", "office-02", "office-03", "office-04"}, 4, 0, 4)
+	call("sales", around, true)
+	page := call("office", `{"action":"message_context","chat_jid":"12025550000","message_id":"office-00","before":0,"after":0}`, false)
+	checkListPage(t, page, "id", []string{"office-00"}, 1, 0, 1)
+	require.Equal(t, "unrelated", page["data"].([]any)[0].(map[string]any)["content"])
+	page = call("office", `{"action":"export_messages","chat_jid":"12025550000","limit":2,"offset":1,"message_type":"text"}`, false)
+	checkListPage(t, page, "id", []string{"office-03", "office-05"}, 2, 1, 13)
+	page = call("office", `{"action":"search_messages","search":"invoice","sender_jid":"12025550000","message_type":"image","limit":2}`, false)
+	checkListPage(t, page, "id", []string{"office-24", "office-22"}, 2, 0, 12)
+	page = call("office", `{"action":"search_messages","search":"invoice","sender_jid":"12025550001"}`, false)
+	checkListPage(t, page, "id", nil, 25, 0, 0)
+	coverage := call("sales", `{"action":"history_coverage","chat_jid":"12025550000"}`, false)
+	require.Equal(t, "sales-00", coverage["oldest_id"])
+	require.Equal(t, "sales-01", coverage["newest_id"])
+	require.Equal(t, true, coverage["has_anchor"])
+	callsOnly := call("sales", `{"action":"history_coverage","chat_jid":"12025550001"}`, false)
+	require.Equal(t, false, callsOnly["has_anchor"])
 }

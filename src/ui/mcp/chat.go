@@ -7,6 +7,7 @@ import (
 	"math"
 	"strings"
 
+	domainCall "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/call"
 	domainChat "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/chat"
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/domains/pagination"
 	domainUser "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/user"
@@ -20,6 +21,7 @@ type contactLister interface {
 }
 
 type ChatHandler struct {
+	calls       domainCall.ICallUsecase
 	chatService domainChat.IChatUsecase
 	userService contactLister
 	resolver    deviceResolver
@@ -31,7 +33,7 @@ func InitMcpChat(chatService domainChat.IChatUsecase, userService contactLister,
 
 func (h *ChatHandler) AddChatTools(mcpServer *server.MCPServer) {
 	tool := mcpg.NewTool("whatsapp_chat",
-		mcpg.WithDescription("Query and manage WhatsApp chats and contacts: list_chats, list_contacts, get_messages (chat history with filters), search_messages (find text across all stored chats on one device), archive/unarchive, delete (remove this account’s chat and local history), pin/unpin, read (mark the chat as read or unread, without read receipts), set_disappearing (disappearing-message timer), or request_history (ask the phone to sync older messages of a chat)."),
+		mcpg.WithDescription("Query and manage WhatsApp chats and contacts: list_chats, list_contacts, get_messages (chat history with filters), search_messages (find text across all stored chats on one device), message_context (surrounding messages), export_messages (oldest first), history_coverage (stored date range), list_calls, mute/unmute, archive/unarchive, delete (remove this account’s chat and local history), pin/unpin, read (mark the chat as read or unread, without read receipts), set_disappearing (disappearing-message timer), or request_history (ask the phone to sync older messages of a chat)."),
 		mcpg.WithTitleAnnotation("Chat Management"),
 		mcpg.WithReadOnlyHintAnnotation(false),
 		mcpg.WithDestructiveHintAnnotation(true),
@@ -71,7 +73,51 @@ func (h *ChatHandler) handleChat(ctx context.Context, request mcpg.CallToolReque
 			return mcpg.NewToolResultError(err.Error()), nil
 		}
 		return mcpg.NewToolResultStructuredOnly(resp), nil
+	case "list_calls":
+		if h.calls == nil {
+			return mcpg.NewToolResultError("call history unavailable"), nil
+		}
+		resp, err := h.calls.ListCallLogs(ctx, domainCall.ListCallLogsRequest{ChatJID: chatJID, Limit: request.GetInt("limit", 0), Offset: request.GetInt("offset", 0)})
+		if err != nil {
+			return mcpg.NewToolResultError(err.Error()), nil
+		}
+		return mcpg.NewToolResultStructuredOnly(resp), nil
+	case "history_coverage":
+		resp, err := h.chatService.HistoryCoverage(ctx, chatJID)
+		if err != nil {
+			return mcpg.NewToolResultError(err.Error()), nil
+		}
+		return mcpg.NewToolResultStructuredOnly(resp), nil
+	case "mute", "unmute":
+		seconds := request.GetInt("mute_seconds", 0)
+		if action == "mute" {
+			if _, set := request.GetArguments()["mute_seconds"]; !set {
+				return mcpg.NewToolResultError("specify mute_seconds (0 means forever)"), nil
+			}
+		}
+		err := h.chatService.MuteChat(ctx, domainChat.MuteChatRequest{ChatJID: chatJID, Muted: action == "mute", Seconds: seconds})
+		if err != nil {
+			return mcpg.NewToolResultError(err.Error()), nil
+		}
+		return mcpg.NewToolResultStructuredOnly(map[string]any{"chat_jid": chatJID, "muted": action == "mute", "mute_seconds": seconds}), nil
 	case "list_contacts":
+		if query := strings.ToLower(strings.TrimSpace(request.GetString("search", ""))); query != "" {
+			limit, offset := request.GetInt("limit", 25), request.GetInt("offset", 0)
+			if limit < 0 || limit > 100 || offset < 0 {
+				return mcpg.NewToolResultError("invalid pagination"), nil
+			}
+			contacts, err := h.userService.MyListContacts(ctx, pagination.Request{})
+			if err != nil {
+				return mcpg.NewToolResultError(err.Error()), nil
+			}
+			matches := make([]domainUser.MyListContactsResponseData, 0)
+			for _, contact := range contacts.Data {
+				if strings.Contains(strings.ToLower(contact.Name), query) || strings.Contains(strings.ToLower(contact.JID.String()), query) {
+					matches = append(matches, contact)
+				}
+			}
+			return mcpg.NewToolResultStructuredOnly(pagination.Slice(matches, limit, offset)), nil
+		}
 		resp, err := h.userService.MyListContacts(ctx, pagination.Request{
 			Limit:  request.GetInt("limit", 0),
 			Offset: request.GetInt("offset", 0),
@@ -80,7 +126,17 @@ func (h *ChatHandler) handleChat(ctx context.Context, request mcpg.CallToolReque
 			return mcpg.NewToolResultError(err.Error()), nil
 		}
 		return mcpg.NewToolResultStructuredOnly(resp), nil
-	case "get_messages", "search_messages":
+	case "message_context":
+		anchor := strings.TrimSpace(request.GetString("message_id", ""))
+		if anchor == "" || chatJID == "" {
+			return mcpg.NewToolResultError("chat_jid and message_id are required"), nil
+		}
+		resp, err := h.chatService.GetChatMessages(ctx, domainChat.GetChatMessagesRequest{ChatJID: chatJID, AnchorID: anchor, Before: request.GetInt("before", 5), After: request.GetInt("after", 5)})
+		if err != nil {
+			return mcpg.NewToolResultError(err.Error()), nil
+		}
+		return mcpg.NewToolResultStructuredOnly(resp), nil
+	case "get_messages", "search_messages", "export_messages":
 		if action == "search_messages" {
 			if _, set := request.GetArguments()["chat_jid"]; set {
 				return mcpg.NewToolResultError("omit chat_jid for search_messages"), nil
@@ -100,7 +156,10 @@ func (h *ChatHandler) handleChat(ctx context.Context, request mcpg.CallToolReque
 				isFromMePtr = &v
 			}
 		}
+		sender := strings.TrimSpace(request.GetString("sender_jid", ""))
+		utils.SanitizePhone(&sender)
 		req := domainChat.GetChatMessagesRequest{
+			SenderJID: sender, MessageType: request.GetString("message_type", ""), OldestFirst: action == "export_messages",
 			AcrossChats: action == "search_messages",
 			ChatJID:     chatJID,
 			Limit:       request.GetInt("limit", 0),

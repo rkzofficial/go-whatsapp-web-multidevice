@@ -85,6 +85,7 @@ func TestChatJIDParamRejectsMalformedEscape(t *testing.T) {
 // requestChatHistorySpy is a minimal domainChat.IChatUsecase stub that only
 // records the RequestChatHistory call, for exercising the REST handler alone.
 type requestChatHistorySpy struct {
+	domainChat.IChatUsecase
 	lastRequest domainChat.RequestChatHistoryRequest
 	lastRead    domainChat.MarkChatAsReadRequest
 	lastJID     string

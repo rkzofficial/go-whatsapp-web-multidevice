@@ -290,3 +290,41 @@ func TestChatSearchMessages(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, res.IsError)
 }
+
+type muteProbe struct {
+	stubChatService
+	request domainChat.MuteChatRequest
+}
+
+func (m *muteProbe) MuteChat(_ context.Context, r domainChat.MuteChatRequest) error {
+	m.request = r
+	return nil
+}
+
+func TestMuseChatTools(t *testing.T) {
+	svc := &muteProbe{}
+	users := &stubUserService{contactsResp: domainUser.MyListContactsResponse{Data: []domainUser.MyListContactsResponseData{{Name: "Sam"}, {Name: "Alice"}, {Name: "Alicia"}}}}
+	h := InitMcpChat(svc, users, nil)
+	res, err := h.handleChat(deviceCtx(), callReq(map[string]any{"action": "list_contacts", "search": "ALI", "offset": 1, "limit": 1}))
+	require.NoError(t, err)
+	page := res.StructuredContent.(domainUser.MyListContactsResponse)
+	require.Equal(t, 2, page.Pagination.Total)
+	require.Equal(t, "Alicia", page.Data[0].Name)
+	for _, tc := range []struct {
+		action  string
+		seconds int
+	}{{"mute", 3600}, {"mute", 0}, {"unmute", 0}} {
+		args := map[string]any{"action": tc.action, "chat_jid": "12025550000"}
+		if tc.action == "mute" {
+			args["mute_seconds"] = tc.seconds
+		}
+		res, err = h.handleChat(deviceCtx(), callReq(args))
+		require.NoError(t, err)
+		require.False(t, res.IsError)
+		require.Equal(t, domainChat.MuteChatRequest{ChatJID: "12025550000@s.whatsapp.net", Muted: tc.action == "mute", Seconds: tc.seconds}, svc.request)
+	}
+	schema := compileSchema(t, chatSchema)
+	for _, raw := range []string{`{"action":"mute","chat_jid":"abc"}`, `{"action":"mute","chat_jid":"abc","mute_seconds":-1}`, `{"action":"message_context","chat_jid":"abc"}`, `{"action":"export_messages"}`, `{"action":"message_context","chat_jid":"abc","message_id":"x","before":101}`} {
+		require.Error(t, validate(t, schema, raw), raw)
+	}
+}

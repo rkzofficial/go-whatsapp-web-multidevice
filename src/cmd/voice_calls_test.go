@@ -9,6 +9,7 @@ import (
 
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/config"
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/infrastructure/whatsapp"
+	uimcp "github.com/aldinokemal/go-whatsapp-web-multidevice/ui/mcp"
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/usecase"
 	"github.com/stretchr/testify/require"
 )
@@ -28,7 +29,7 @@ func TestVoiceRoutes(t *testing.T) {
 	}
 	for _, on := range []bool{false, true} {
 		config.WhatsappVoIPEnabled = on
-		app, err := buildApp(t.Context(), services{dm: dm, Call: usecase.NewCallService(nil)})
+		app, err := buildApp(t.Context(), services{dm: dm, Deps: uimcp.Deps{Call: usecase.NewCallService(nil)}})
 		require.NoError(t, err)
 		t.Cleanup(func() { require.NoError(t, app.Shutdown()) })
 		info := httptest.NewRequest("GET", "/app/info", nil)
