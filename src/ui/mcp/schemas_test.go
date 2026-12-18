@@ -112,6 +112,12 @@ func TestSchemas(t *testing.T) {
 		{"schedule get missing id", scheduleSchema, `{"action":"get"}`, true},
 
 		// ---- whatsapp_message ----
+		{"require contact confirmation", chatSchema, `{"action":"save_contact","phone":"123","name":"Test"}`, true},
+		{"community without participants", groupSchema, `{"action":"create","community":true,"title":"Example"}`, false},
+		{"reject mixed community", groupSchema, `{"action":"create","community":true,"community_id":"123@g.us","title":"Example"}`, true},
+		{"select needs ID", messageSchema, `{"action":"select_reply","phone":"123","message_id":"m"}`, true},
+		{"media page", messageSchema, `{"action":"backfill_media","phone":"123"}`, false},
+		{"cannot prune unspecified groups", chatSchema, `{"action":"prune_groups","confirm":true}`, true},
 		{"community needs child", groupSchema, `{"action":"community_link","community_id":"123@g.us"}`, true},
 		{"profile image required", userSchema, `{"action":"set_avatar"}`, true},
 		{"poll requires chat", chatSchema, `{"action":"poll_info","message_id":"a"}`, true},

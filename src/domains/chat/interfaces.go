@@ -7,6 +7,12 @@ import (
 
 // IChatUsecase defines the interface for chat-related operations
 type IChatUsecase interface {
+	WaitMessages(context.Context, []string, string, int, bool) (ChangePage, error)
+	RepairHistory(context.Context, RepairRequest) ([]RepairResult, error)
+	PruneGroups(context.Context, PruneRequest) ([]PruneResult, error)
+	PurgeLocal(context.Context, string, string, bool) (string, error)
+	SaveContact(context.Context, SaveContactRequest) (string, error)
+	ResolveRecipient(context.Context, string, int, int) (pagination.Page[Recipient], error)
 	MessageChanges(ctx context.Context, since string, limit, wait int) (ChangePage, error)
 	StoredPolls(context.Context, ArchiveQuery) ([]StoredPoll, error)
 	StoredEdits(context.Context, ArchiveQuery) ([]StoredEdit, error)

@@ -19,8 +19,11 @@ type LeaveGroupRequest struct {
 }
 
 type CreateGroupRequest struct {
-	Title        string   `json:"title" form:"title"`
-	Participants []string `json:"participants" form:"participants"`
+	Community                  bool     `json:"-" form:"-"`
+	Parent                     string   `json:"-" form:"-"`
+	Announce, Locked, Approval bool     `json:"-" form:"-"`
+	Title                      string   `json:"title" form:"title"`
+	Participants               []string `json:"participants" form:"participants"`
 }
 
 type ParticipantRequest struct {

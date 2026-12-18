@@ -1027,6 +1027,9 @@ func (service serviceMessage) DownloadMedia(ctx context.Context, request domainM
 	if err = validations.ValidateDownloadMedia(ctx, request); err != nil {
 		return response, err
 	}
+	if cached, ok := service.cachedDownload(ctx, request); ok {
+		return cached, nil
+	}
 
 	client := whatsapp.ClientFromContext(ctx)
 	if client == nil {
@@ -1098,6 +1101,11 @@ func (service serviceMessage) DownloadMedia(ctx context.Context, request domainM
 	response.Filename = filepath.Base(extractedMedia.MediaPath)
 	response.FilePath = extractedMedia.MediaPath
 	response.FileSize = extractedMedia.FileSize
+	if cache, ok := service.chatStorageRepo.(domainChatStorage.MediaCache); ok {
+		if err := cache.RememberMedia(ctx, message.DeviceID, message.ChatJID, message.ID, response.FilePath, response.MIMEType); err != nil {
+			logrus.Warn("Cannot index downloaded attachment")
+		}
+	}
 
 	logrus.Info(map[string]any{
 		"message_id": request.MessageID,

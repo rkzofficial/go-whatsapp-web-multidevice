@@ -71,6 +71,7 @@ type DownloadMediaRequest struct {
 }
 
 type DownloadMediaResponse struct {
+	Cached    bool   `json:"cached,omitempty"`
 	MessageID string `json:"message_id"`
 	Status    string `json:"status"`
 	MediaType string `json:"media_type"`

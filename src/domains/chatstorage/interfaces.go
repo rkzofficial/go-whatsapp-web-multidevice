@@ -86,6 +86,9 @@ type StarStore interface {
 }
 
 type ArchiveReader interface {
+	NextHistoryAnchor(ctx context.Context, device, jid, id string) (string, error)
+	MetadataAnchors(ctx context.Context, device, jid string, count, limit, offset int) ([]string, error)
+	WindowState(ctx context.Context, device, jid, id string, count int) (string, error)
 	MessageChanges(ctx context.Context, device, since string, limit int) (chat.ChangePage, error)
 	StoredPolls(context.Context, string, chat.ArchiveQuery) ([]chat.StoredPoll, error)
 	StoredEdits(context.Context, string, chat.ArchiveQuery) ([]chat.StoredEdit, error)
@@ -98,6 +101,7 @@ type ContactLabelStore interface {
 }
 
 type IChatStorageRepository interface {
+	MediaCache
 	PollVoteWriter
 	ArchiveReader
 	ObserveList(context.Context, string, chat.ListObservation) error
@@ -219,4 +223,9 @@ type IChatStorageRepository interface {
 
 type PollVoteWriter interface {
 	ObserveVote(ctx context.Context, device, chatJID, pollID, voter string, stamp int64, hashes []string) error
+}
+
+type MediaCache interface {
+	CachedMedia(ctx context.Context, device, jid, id string) (string, string, error)
+	RememberMedia(ctx context.Context, device, jid, id, path, mime string) error
 }

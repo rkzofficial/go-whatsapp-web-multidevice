@@ -44,7 +44,9 @@ func NewServer(deps Deps, resolver deviceResolver) *server.MCPServer {
 	)
 	InitMcpSend(deps.Send, resolver).AddSendTools(s)
 	InitMcpSchedule(deps.Schedule, resolver).AddScheduleTools(s)
-	InitMcpMessage(deps.Message, resolver).AddMessageTools(s)
+	messages := InitMcpMessage(deps.Message, resolver)
+	messages.chats = deps.Chat
+	messages.AddMessageTools(s)
 	chat := InitMcpChat(deps.Chat, deps.User, resolver)
 	chat.calls = deps.Call
 	chat.AddChatTools(s)

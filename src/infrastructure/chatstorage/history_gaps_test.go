@@ -24,6 +24,18 @@ func TestHistoryGaps(t *testing.T) {
 			} {
 				require.NoError(t, r.StoreMessage(&storage.Message{DeviceID: m.device, ChatJID: m.jid, ID: m.id, Content: "test", Sender: "s", Timestamp: base.Add(time.Duration(m.hour) * time.Hour), MediaType: m.kind}))
 			}
+			later, err := r.NextHistoryAnchor(t.Context(), "a", "chat", "one")
+			require.NoError(t, err)
+			require.Equal(t, "two", later)
+			anchors, err := r.MetadataAnchors(t.Context(), "a", "chat", 1, 5, 0)
+			require.NoError(t, err)
+			require.Equal(t, []string{"three", "two"}, anchors)
+			first, err := r.WindowState(t.Context(), "a", "chat", "three", 2)
+			require.NoError(t, err)
+			require.NoError(t, r.SetMessageStar(t.Context(), "a", "chat", "two", true, time.Now()))
+			second, err := r.WindowState(t.Context(), "a", "chat", "three", 2)
+			require.NoError(t, err)
+			require.NotEqual(t, first, second)
 			for offset, want := range []string{"three", "two"} {
 				gaps, err := r.HistoryGaps(t.Context(), "a", "chat", 7200, 1, offset)
 				require.NoError(t, err)

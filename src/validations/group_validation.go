@@ -48,9 +48,12 @@ func ValidateLeaveGroup(ctx context.Context, request domainGroup.LeaveGroupReque
 }
 
 func ValidateCreateGroup(ctx context.Context, request domainGroup.CreateGroupRequest) error {
+	if request.Parent != "" && (request.Community || !communityJID.MatchString(request.Parent)) {
+		return pkgError.ValidationError("expected one parent community JID for a child group")
+	}
 	err := validation.ValidateStructWithContext(ctx, &request,
 		validation.Field(&request.Title, validation.Required),
-		validation.Field(&request.Participants, validation.Required),
+		validation.Field(&request.Participants, validation.When(!request.Community && request.Parent == "", validation.Required)),
 		validation.Field(&request.Participants, validation.Each(validation.Required)),
 	)
 

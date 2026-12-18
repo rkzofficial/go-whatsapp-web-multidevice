@@ -111,9 +111,10 @@ type HistoryGap struct {
 }
 
 type RequestChatHistoryRequest struct {
-	BeforeID string `json:"-"` // MCP-only explicit local anchor
-	ChatJID  string `json:"chat_jid" uri:"chat_jid"`
-	Count    int    `json:"count"`
+	Alternate bool   `json:"-" form:"-" query:"-"`
+	BeforeID  string `json:"-"` // MCP-only explicit local anchor
+	ChatJID   string `json:"chat_jid" uri:"chat_jid"`
+	Count     int    `json:"count"`
 }
 
 type RequestChatHistoryResponse struct {

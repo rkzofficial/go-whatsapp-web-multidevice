@@ -155,7 +155,7 @@ func (r *SQLRepository) UpdateMessageMedia(deviceID, chatJID, messageID string, 
 }
 
 func (r *SQLRepository) StoreMessagesBatch(messages []*domainChatStorage.Message) error {
-	return r.storeMessages(context.Background(), messages, false)
+	return r.storeMessages(context.Background(), messages, true)
 }
 
 // A same-second deletion cannot distinguish a pending poll from a legacy

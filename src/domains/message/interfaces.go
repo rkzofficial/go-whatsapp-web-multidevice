@@ -6,6 +6,7 @@ import (
 
 // IMessageActions handles message action operations
 type IMessageActions interface {
+	SelectReply(ctx context.Context, phone, id, choice string) (GenericResponse, error)
 	MarkAsRead(ctx context.Context, request MarkAsReadRequest) (response GenericResponse, err error)
 	MarkAsPlayed(ctx context.Context, request MarkAsPlayedRequest) (response GenericResponse, err error)
 	PollVote(ctx context.Context, request PollVoteRequest) (GenericResponse, error)

@@ -27,6 +27,7 @@ type chatLookup interface {
 }
 
 type chatStore interface {
+	DeleteMessageByDevice(deviceID, id, chatJID string) error
 	domainChatStorage.ArchiveReader
 	domainChatStorage.ContactLabelStore
 	GetMessageByIDChatAndDevice(deviceID, chatJID, id string) (*domainChatStorage.Message, error)
@@ -733,6 +734,21 @@ func (service serviceChat) RequestChatHistory(ctx context.Context, request domai
 		return response, err
 	}
 
+	if request.Alternate {
+		parsed, err := types.ParseJID(lookupJID)
+		if err != nil {
+			return response, err
+		}
+		if parsed.Server == types.HiddenUserServer {
+			targetJID = parsed
+		} else {
+			alt, err := counterpartJID(ctx, client.Store.LIDs, parsed)
+			if err != nil || alt.IsEmpty() {
+				return response, fmt.Errorf("verified alternate identity missing")
+			}
+			targetJID = alt.ToNonAD()
+		}
+	}
 	// BuildHistorySyncRequest reads only Chat, ID, IsFromMe and Timestamp.
 	anchor := &types.MessageInfo{
 		MessageSource: types.MessageSource{

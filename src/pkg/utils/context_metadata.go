@@ -12,13 +12,15 @@ import (
 // storage preserves any previously known context when replaying such a message.
 func ExtractContextMetadata(msg *waE2E.Message) string {
 	contextInfo := ExtractContextInfo(UnwrapMessage(msg))
-	if contextInfo.GetStanzaID() == "" {
+	choices := ReplyChoices(UnwrapMessage(msg))
+	if contextInfo.GetStanzaID() == "" && len(choices) == 0 {
 		return ""
 	}
 	metadata := struct {
-		RepliedToID     string `json:"replied_to_id"`
-		RepliedToSender string `json:"replied_to_sender,omitempty"`
-	}{RepliedToID: contextInfo.GetStanzaID(), RepliedToSender: contextInfo.GetParticipant()}
+		RepliedToID     string        `json:"replied_to_id,omitempty"`
+		Choices         []ReplyChoice `json:"choices,omitempty"`
+		RepliedToSender string        `json:"replied_to_sender,omitempty"`
+	}{Choices: choices, RepliedToID: contextInfo.GetStanzaID(), RepliedToSender: contextInfo.GetParticipant()}
 	// A struct of strings is always JSON-marshalable.
 	encoded, _ := json.Marshal(metadata)
 	return string(encoded)

@@ -59,3 +59,62 @@ func (s serviceChat) MessageChanges(ctx context.Context, since string, limit, wa
 		}
 	}
 }
+
+// WaitMessages consumes the account feed through the last examined record.
+// Keep a separate checkpoint for each chat filter.
+func (s serviceChat) WaitMessages(ctx context.Context, ids []string, since string, seconds int, incomingOnly bool) (chat.ChangePage, error) {
+	device := storageDeviceID(ctx)
+	if device == "" || len(ids) == 0 || seconds < 1 || seconds > 60 {
+		return chat.ChangePage{}, errors.New("expected account, chats and a 1-60 second wait")
+	}
+	selected := map[string]bool{}
+	for _, id := range ids {
+		if !historyJID.MatchString(id) && id != "status@broadcast" {
+			return chat.ChangePage{}, errors.New("use full chat JIDs")
+		}
+		selected[id] = true
+	}
+	if since == "" {
+		initial, err := s.chatStorageRepo.MessageChanges(ctx, device, "", 1)
+		if err != nil {
+			return chat.ChangePage{}, err
+		}
+		since = initial.Next
+	}
+	deadline := time.Now().Add(time.Duration(seconds) * time.Second)
+	for {
+		page, err := s.chatStorageRepo.MessageChanges(ctx, device, since, 100)
+		if err != nil {
+			return chat.ChangePage{}, err
+		}
+		matches := page.Changes[:0]
+		for _, c := range page.Changes {
+			if !selected[c.ChatJID] || c.Operation != "upsert" {
+				continue
+			}
+			if incomingOnly {
+				row, err := s.chatStorageRepo.GetMessageByIDChatAndDevice(device, c.ChatJID, c.MessageID)
+				if err != nil {
+					return chat.ChangePage{}, err
+				}
+				if row == nil || row.IsFromMe {
+					continue
+				}
+			}
+			matches = append(matches, c)
+		}
+		page.Changes = matches
+		if len(matches) > 0 || time.Now().After(deadline) {
+			return page, nil
+		}
+		since = page.Next
+		if page.More {
+			continue
+		}
+		select {
+		case <-ctx.Done():
+			return chat.ChangePage{}, ctx.Err()
+		case <-time.After(min(time.Second, time.Until(deadline))):
+		}
+	}
+}

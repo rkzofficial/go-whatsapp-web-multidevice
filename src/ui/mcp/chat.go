@@ -33,7 +33,7 @@ func InitMcpChat(chatService domainChat.IChatUsecase, userService contactLister,
 
 func (h *ChatHandler) AddChatTools(mcpServer *server.MCPServer) {
 	tool := mcpg.NewTool("whatsapp_chat",
-		mcpg.WithDescription("Query and manage WhatsApp chats and contacts: message_checkpoint (current archive position), message_changes (read or wait for changes), list_chats, list_contacts, list_polls, poll_info (choices and partial observed votes), message_edits, lists and list_members (observed WhatsApp Lists), contact_labels (find local aliases and tags), set_alias/remove_alias/add_tag/remove_tag (local to this account), get_messages (chat history with filters), search_messages (find text across all stored chats on one device), message_context (surrounding messages), export_archive (all stored chats oldest first), export_messages (one chat oldest first), history_plan (preview ready and blocked chats without requesting history), history_coverage (stored date range), history_gaps (find long pauses for review), list_calls, mute/unmute, archive/unarchive, delete (remove this account’s chat and local history), pin/unpin, read (mark the chat as read or unread, without read receipts), set_disappearing (disappearing-message timer), backfill_history (request older batches for multiple chats), or request_history (ask the phone to sync older messages of a chat)."),
+		mcpg.WithDescription("Query and manage WhatsApp chats and contacts: message_checkpoint (current archive position), message_changes (read or wait for changes), wait_messages (watch selected chat_jids for upserts), list_chats, list_contacts, resolve_recipient (rank names, numbers, aliases, tags and groups), save_contact (account-wide), list_polls, poll_info (choices and partial observed votes), message_edits, lists and list_members (observed WhatsApp Lists), contact_labels (find local aliases and tags), set_alias/remove_alias/add_tag/remove_tag (local to this account), get_messages (chat history with filters), search_messages (find text across all stored chats on one device), message_context (surrounding messages), export_archive (all stored chats oldest first), export_messages (one chat oldest first), prune_groups and purge_local (local only, preview unless confirm=true), repair_history (find gaps or missing metadata and request targeted sync), history_plan (preview ready and blocked chats without requesting history), history_coverage (stored date range), history_gaps (find long pauses for review), list_calls, mute/unmute, archive/unarchive, delete (remove this account’s chat and local history), pin/unpin, read (mark the chat as read or unread, without read receipts), set_disappearing (disappearing-message timer), backfill_history (request older batches for multiple chats), or request_history (ask the phone to sync older messages of a chat)."),
 		mcpg.WithTitleAnnotation("Chat Management"),
 		mcpg.WithReadOnlyHintAnnotation(false),
 		mcpg.WithDestructiveHintAnnotation(true),
@@ -107,6 +107,16 @@ func (h *ChatHandler) handleChat(ctx context.Context, request mcpg.CallToolReque
 		}
 		result["data"] = data
 		return mcpg.NewToolResultStructuredOnly(result), nil
+	case "wait_messages":
+		ids, err := request.RequireStringSlice("chat_jids")
+		if err != nil {
+			return mcpg.NewToolResultError(err.Error()), nil
+		}
+		page, err := h.chatService.WaitMessages(ctx, ids, request.GetString("since", ""), request.GetInt("wait_seconds", 10), request.GetBool("incoming_only", false))
+		if err != nil {
+			return mcpg.NewToolResultError(err.Error()), nil
+		}
+		return mcpg.NewToolResultStructuredOnly(page), nil
 	case "message_checkpoint", "message_changes":
 		since, wait := "", 0
 		if action == "message_changes" {
@@ -121,6 +131,36 @@ func (h *ChatHandler) handleChat(ctx context.Context, request mcpg.CallToolReque
 			return mcpg.NewToolResultError(err.Error()), nil
 		}
 		return mcpg.NewToolResultStructuredOnly(page), nil
+	case "save_contact":
+		jid, err := h.chatService.SaveContact(ctx, domainChat.SaveContactRequest{Phone: request.GetString("phone", ""), Name: request.GetString("name", ""), FirstName: request.GetString("first_name", ""), AccountWide: request.GetBool("account_wide", false), Phonebook: request.GetBool("phonebook", false)})
+		if err != nil {
+			return mcpg.NewToolResultError(err.Error()), nil
+		}
+		return mcpg.NewToolResultStructuredOnly(map[string]any{"jid": jid, "status": "submitted"}), nil
+	case "resolve_recipient":
+		page, err := h.chatService.ResolveRecipient(ctx, request.GetString("search", ""), request.GetInt("limit", 25), request.GetInt("offset", 0))
+		if err != nil {
+			return mcpg.NewToolResultError(err.Error()), nil
+		}
+		return mcpg.NewToolResultStructuredOnly(page), nil
+	case "repair_history":
+		result, err := h.chatService.RepairHistory(ctx, domainChat.RepairRequest{JID: chatJID, Mode: request.GetString("mode", "gaps"), Seconds: request.GetInt("min_gap_seconds", 86400), Count: request.GetInt("count", 50), Limit: request.GetInt("limit", 5), Offset: request.GetInt("offset", 0), Wait: request.GetInt("wait_seconds", 5), Preview: request.GetBool("dry_run", false)})
+		if err != nil {
+			return mcpg.NewToolResultError(err.Error()), nil
+		}
+		return mcpg.NewToolResultStructuredOnly(map[string]any{"windows": result}), nil
+	case "purge_local":
+		status, err := h.chatService.PurgeLocal(ctx, chatJID, request.GetString("message_id", ""), request.GetBool("confirm", false))
+		if err != nil {
+			return mcpg.NewToolResultError(err.Error()), nil
+		}
+		return mcpg.NewToolResultStructuredOnly(map[string]any{"status": status}), nil
+	case "prune_groups":
+		entries, err := h.chatService.PruneGroups(ctx, domainChat.PruneRequest{IDs: request.GetStringSlice("chat_jids", nil), Days: request.GetInt("days", 90), Confirm: request.GetBool("confirm", false), IncludeActive: request.GetBool("include_active", false)})
+		if err != nil {
+			return mcpg.NewToolResultError(err.Error()), nil
+		}
+		return mcpg.NewToolResultStructuredOnly(map[string]any{"groups": entries}), nil
 	case "list_calls":
 		if h.calls == nil {
 			return mcpg.NewToolResultError("call history unavailable"), nil

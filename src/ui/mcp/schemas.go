@@ -108,8 +108,12 @@ const messageSchema = `{
   "type": "object",
   "required": ["action", "phone"],
   "properties": {
-    "action": {"type": "string", "enum": ["react","poll_vote","edit","revoke","delete","mark_read","mark_played","star","unstar","pin","unpin","download_media","download_media_batch"], "description": "Operation on an existing message. revoke = delete for everyone (destructive); delete = delete for me only; mark_played sends the played receipt for an incoming audio message; pin/unpin requests a change for everyone in the chat"},
+    "action": {"type": "string", "enum": ["react","select_reply","poll_vote","edit","revoke","delete","mark_read","mark_played","star","unstar","pin","unpin","download_media","backfill_media","download_media_batch"], "description": "Operation on an existing message. revoke = delete for everyone (destructive); delete = delete for me only; mark_played sends the played receipt for an incoming audio message; pin/unpin requests a change for everyone in the chat"},
     "phone": {"type": "string", "description": "Phone number or group JID of the chat containing the message"},
+    "limit":{"type":"integer","minimum":1,"maximum":100,"description":"backfill_media page size (default 25)"},
+    "offset":{"type":"integer","minimum":0},
+    "message_type":{"type":"string","enum":["audio","ptt","image","document","video","sticker"],"description":"backfill_media: optionally limit attachment kind"},
+    "choice_id":{"type":"string","minLength":1,"description":"select_reply: exact choices[].id from the incoming message context_metadata JSON. Only reply buttons and list rows are supported."},
     "message_ids":{"type":"array","items":{"type":"string","minLength":1},"minItems":1,"maxItems":25,"uniqueItems":true,"description":"download_media_batch: selected IDs in one chat, saved on server sequentially. Get IDs via get_messages with media_only=true."},
     "message_id": {"type": "string", "description": "The WhatsApp message ID"},
     "return": {"type": "string", "enum": ["path","content","chunk","transfer"], "default": "path", "description": "download_media: path on server, content for inline media up to 5 MiB, transfer for a single-use binary GET, or chunk for larger files. For chunk, decode each base64 part separately and concatenate in order. Repeat with next_cursor as cursor until absent."},
@@ -123,7 +127,8 @@ const messageSchema = `{
     "duration": {"type": "integer", "enum": [86400, 604800, 2592000], "description": "action=pin: requested pin duration in seconds (24h, 7d or 30d); default 7 days"}
   },
   "allOf": [
-    {"if":{"properties":{"action":{"const":"download_media_batch"}}},"then":{"required":["message_ids"]},"else":{"required":["message_id"]}},
+    {"if":{"properties":{"action":{"const":"download_media_batch"}}},"then":{"required":["message_ids"]},"else":{"if":{"properties":{"action":{"not":{"const":"backfill_media"}}}},"then":{"required":["message_id"]}}},
+    {"if":{"properties":{"action":{"const":"select_reply"}}},"then":{"required":["choice_id"]}},
     {"if": {"properties": {"action": {"const": "poll_vote"}}}, "then": {"required": ["options"]}},
     {"if": {"properties": {"action": {"const": "edit"}}}, "then": {"required": ["message"]}}
   ]
@@ -133,13 +138,23 @@ const chatSchema = `{
   "type": "object",
   "required": ["action"],
   "properties": {
-    "action": {"type": "string", "enum": ["export_archive","message_checkpoint","message_changes","lists","list_members","message_edits","list_polls","poll_info","list_chats","list_contacts","contact_labels","set_alias","remove_alias","add_tag","remove_tag","get_messages","search_messages","message_context","export_messages","history_plan","history_gaps","history_coverage","list_calls","mute","unmute","delete","archive","pin","read","set_disappearing","request_history","backfill_history"], "description": "Chat/contact query or chat setting. request_history asks the phone for older messages, anchored at before_message_id or the oldest stored message; they arrive asynchronously via history sync"},
+    "action": {"type": "string", "enum": ["wait_messages","repair_history","prune_groups","purge_local","save_contact","resolve_recipient","export_archive","message_checkpoint","message_changes","lists","list_members","message_edits","list_polls","poll_info","list_chats","list_contacts","contact_labels","set_alias","remove_alias","add_tag","remove_tag","get_messages","search_messages","message_context","export_messages","history_plan","history_gaps","history_coverage","list_calls","mute","unmute","delete","archive","pin","read","set_disappearing","request_history","backfill_history"], "description": "Chat/contact query or chat setting. request_history asks the phone for older messages, anchored at before_message_id or the oldest stored message; they arrive asynchronously via history sync"},
     "device_id": {"type": "string", "description": "Act as this device instead of the connection default"},
     "chat_jid": {"type": "string", "description": "Required for message_context, export_messages, history_coverage, mute, unmute. Optional for list_calls. get_messages/delete/archive/pin/read/set_disappearing/request_history: chat JID (e.g. 628@s.whatsapp.net or group@g.us)"},
     "limit": {"type": "integer", "minimum": 0, "maximum": 100, "description": "list_chats/get_messages: rows per page, 1-100 (default 25). list_contacts: rows per page; omit or 0 returns all contacts"},
     "offset": {"type": "integer", "minimum": 0, "default": 0, "description": "list_chats/list_contacts/get_messages: rows to skip"},
     "search": {"type": "string", "description": "list_contacts: match name or JID before pagination. list_chats/history_plan: filter by chat name; get_messages: filter text in a chat. search_messages: literal substring (optional with starred_only or forwarded_only) across chats, omit chat_jid. Supports the same time, direction, media and pagination filters"},
     "since":{"type":"string","minLength":1,"description":"message_changes: beginning or next_checkpoint for this account from message_checkpoint or message_changes. The journal starts at migration."},
+    "phone":{"type":"string","description":"save_contact: international number or phone JID"},
+    "name":{"type":"string","minLength":1,"description":"save_contact: full name"},
+    "first_name":{"type":"string","description":"save_contact: defaults to first word"},
+    "mode":{"type":"string","enum":["gaps","metadata"],"description":"repair_history: find long pauses or windows with unknown star/forward metadata"},
+    "dry_run":{"type":"boolean","description":"repair_history: preview without asking the phone"},
+    "confirm":{"type":"boolean","default":false,"description":"prune_groups or purge_local: confirm local removal. No WhatsApp deletion."},
+    "days":{"type":"integer","minimum":0,"description":"prune_groups: minimum age in days, default 90"},
+    "include_active":{"type":"boolean","default":false,"description":"prune_groups: also allow local history removal for groups still joined"},
+    "account_wide":{"type":"boolean","description":"save_contact: explicitly authorize a change across the account"},
+    "phonebook":{"type":"boolean","default":false,"description":"save_contact: also request writing to the primary phone address book"},
     "label_id":{"type":"string","minLength":1,"description":"list_members: exact WhatsApp List ID from lists. Only observed explicit memberships are available."},
     "label":{"type":"string","minLength":1,"maxLength":128,"description":"set_alias, add_tag, remove_tag: local alias or tag for chat_jid. contact_labels supports optional search and chat_jid filters."},
     "starred_only":{"type":"boolean","description":"Only messages known to be starred. Older rows may have no star information."},
@@ -161,6 +176,7 @@ const chatSchema = `{
     "timer_seconds": {"type": "integer", "enum": [0, 86400, 604800, 7776000], "description": "set_disappearing: 0 (off), 86400 (24h), 604800 (7d), 7776000 (90d)"},
     "min_gap_seconds":{"type":"integer","minimum":1,"default":86400,"description":"history_gaps: report intervals at least this long, newest first. A pause does not establish missing messages."},
     "before_message_id":{"type":"string","minLength":1,"pattern":"\\S","description":"request_history: request messages before this exact stored message in the same chat. Defaults to the oldest stored message."},
+    "incoming_only":{"type":"boolean","description":"wait_messages: ignore local sends. Save next_checkpoint separately per filter."},
     "chat_jids":{"type":"array","items":{"type":"string","minLength":1},"minItems":1,"maxItems":25,"description":"backfill_history: explicit person or group chats. Requests run sequentially."},
     "max_batches":{"type":"integer","minimum":1,"maximum":100,"default":1,"description":"backfill_history: batches per chat. Stops if the oldest row does not advance."},
     "wait_seconds":{"type":"integer","minimum":1,"maximum":60,"description":"message_changes: optionally wait for new changes (default immediate). backfill_history: wait per batch (default 10). A timeout means no observed progress."},
@@ -169,6 +185,11 @@ const chatSchema = `{
   "allOf": [
     {"if": {"properties": {"action": {"enum": ["get_messages","export_messages","history_gaps","history_coverage","unmute","remove_alias","delete"]}}}, "then": {"required": ["chat_jid"]}},
     {"if":{"properties":{"action":{"enum":["set_alias","add_tag","remove_tag"]}}},"then":{"required":["chat_jid","label"]}},
+    {"if":{"properties":{"action":{"const":"repair_history"}}},"then":{"required":["chat_jid"]}},
+    {"if":{"properties":{"action":{"const":"purge_local"}}},"then":{"required":["chat_jid","message_id"]}},
+    {"if":{"properties":{"action":{"const":"prune_groups"},"confirm":{"const":true}},"required":["confirm"]},"then":{"required":["chat_jids"]}},
+    {"if":{"properties":{"action":{"const":"save_contact"}}},"then":{"required":["phone","name","account_wide"],"properties":{"account_wide":{"const":true}}}},
+    {"if":{"properties":{"action":{"const":"resolve_recipient"}}},"then":{"required":["search"],"properties":{"search":{"minLength":1},"limit":{"minimum":1}}}},
     {"if":{"properties":{"action":{"const":"export_archive"}}},"then":{"not":{"required":["chat_jid"]},"properties":{"limit":{"minimum":1}}}},
     {"if":{"properties":{"action":{"const":"message_changes"}}},"then":{"required":["since"],"properties":{"limit":{"minimum":1}}}},
     {"if":{"properties":{"action":{"const":"list_members"}}},"then":{"required":["label_id"]}},
@@ -180,7 +201,7 @@ const chatSchema = `{
     {"if": {"properties": {"action": {"const": "pin"}}},          "then": {"required": ["chat_jid", "pinned"]}},
     {"if": {"properties": {"action": {"const": "read"}}},         "then": {"required": ["chat_jid", "read"]}},
     {"if": {"properties": {"action": {"const": "set_disappearing"}}}, "then": {"required": ["chat_jid", "timer_seconds"]}},
-    {"if":{"properties":{"action":{"const":"backfill_history"}}},"then":{"required":["chat_jids"]}},
+    {"if":{"properties":{"action":{"enum":["wait_messages","backfill_history"]}}},"then":{"required":["chat_jids"]}},
     {"if": {"properties": {"action": {"const": "request_history"}}},  "then": {"required": ["chat_jid"]}}
   ]
 }`
@@ -193,6 +214,7 @@ const groupSchema = `{
     "device_id": {"type": "string", "description": "Act as this device instead of the connection default"},
     "limit": {"type": "integer", "minimum": 0, "maximum": 100, "description": "participants / join_requests: rows per page; omit or 0 returns all"},
     "offset": {"type": "integer", "minimum": 0, "default": 0, "description": "participants / join_requests: rows to skip"},
+    "community":{"type":"boolean","description":"create: create a community. To create a linked child use community_id instead."},
     "community_id":{"type":"string","description":"Parent community JID ending @g.us. For link/unlink supply a distinct full subgroup JID in group_id."},
     "group_id": {"type": "string", "description": "Group JID or numeric ID (all actions except create/join_with_link/info_from_link)"},
     "title": {"type": "string", "description": "create: group subject"},
@@ -209,7 +231,7 @@ const groupSchema = `{
     "request_action": {"type": "string", "enum": ["approve","reject"], "description": "manage_join_requests: what to do with the listed requesters"}
   },
   "allOf": [
-    {"if": {"properties": {"action": {"const": "create"}}},         "then": {"required": ["title", "participants"]}},
+    {"if": {"properties": {"action": {"const": "create"}}},         "then":{"required":["title"],"anyOf":[{"required":["participants"]},{"required":["community_id"]},{"required":["community"],"properties":{"community":{"const":true}}}],"not":{"required":["community","community_id"],"properties":{"community":{"const":true}}}}},
     {"if": {"properties": {"action": {"enum": ["join_with_link","info_from_link"]}}}, "then": {"required": ["invite_link"]}},
     {"if":{"properties":{"action":{"const":"community_groups"}}},"then":{"required":["community_id"]}},
     {"if":{"properties":{"action":{"enum":["community_link","community_unlink"]}}},"then":{"required":["community_id","group_id"]}},

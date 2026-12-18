@@ -76,7 +76,7 @@ func backfillChat(ctx context.Context, src historySource, req chat.BackfillReque
 	}
 	result.InitialOldestID = first.OldestID
 	result.OldestID, result.OldestTime = first.OldestID, first.OldestTime
-	for result.Requests < req.MaxBatches {
+	for batch := 0; batch < req.MaxBatches; batch++ {
 		if ctx.Err() != nil {
 			return stop("cancelled")
 		}
@@ -89,6 +89,11 @@ func backfillChat(ctx context.Context, src historySource, req chat.BackfillReque
 		wait, cancel := context.WithTimeout(ctx, time.Duration(req.WaitSeconds)*time.Second)
 		next, reason := waitForOlder(wait, src, jid, sent, poll)
 		cancel()
+		if reason == "no_progress" {
+			if service, ok := src.(serviceChat); ok {
+				next, reason = service.retryAnchors(ctx, jid, sent, req, &result, poll)
+			}
+		}
 		if reason != "" {
 			return stop(reason)
 		}
@@ -175,4 +180,48 @@ func (s serviceChat) HistoryPlan(ctx context.Context, req chat.ListChatsRequest)
 		out.Data = append(out.Data, entry)
 	}
 	return out, nil
+}
+
+// The primary device can recognize only one of a contact's two identities.
+// Retry silence only, comparing every attempt with the original oldest row.
+func (s serviceChat) retryAnchors(ctx context.Context, jid string, original chat.RequestChatHistoryResponse, req chat.BackfillRequest, result *chat.BackfillResult, poll time.Duration) (chat.HistoryCoverageResponse, string) {
+	var empty chat.HistoryCoverageResponse
+	client := whatsapp.ClientFromContext(ctx)
+	parsed, err := types.ParseJID(jid)
+	if err != nil || client == nil || client.Store == nil {
+		return empty, "no_progress"
+	}
+	alt, err := counterpartJID(ctx, client.Store.LIDs, parsed)
+	if err != nil {
+		return empty, "lookup_failed"
+	}
+	later, err := s.chatStorageRepo.NextHistoryAnchor(ctx, storageDeviceID(ctx), jid, original.AnchorMessageID)
+	if err != nil {
+		return empty, "lookup_failed"
+	}
+	for _, id := range []string{original.AnchorMessageID, later} {
+		if id == "" {
+			continue
+		}
+		for _, alternate := range []bool{false, true} {
+			if alternate && alt.IsEmpty() || !alternate && id == original.AnchorMessageID {
+				continue
+			}
+			if ctx.Err() != nil {
+				return empty, "cancelled"
+			}
+			_, err := s.RequestChatHistory(ctx, chat.RequestChatHistoryRequest{ChatJID: jid, Count: req.Count, BeforeID: id, Alternate: alternate})
+			if err != nil {
+				return empty, "request_failed"
+			}
+			result.Requests++
+			wait, cancel := context.WithTimeout(ctx, time.Duration(req.WaitSeconds)*time.Second)
+			next, reason := waitForOlder(wait, s, jid, original, poll)
+			cancel()
+			if reason != "no_progress" {
+				return next, reason
+			}
+		}
+	}
+	return empty, "no_progress"
 }

@@ -84,11 +84,19 @@ func (service serviceGroup) CreateGroup(ctx context.Context, request domainGroup
 		return
 	}
 
+	var parent types.JID
+	if request.Parent != "" {
+		parent, err = types.ParseJID(request.Parent)
+		if err != nil {
+			return "", err
+		}
+	}
 	groupConfig := whatsmeow.ReqCreateGroup{
-		Name:              request.Title,
-		Participants:      participantsJID,
-		GroupParent:       types.GroupParent{},
-		GroupLinkedParent: types.GroupLinkedParent{},
+		Name:          request.Title,
+		Participants:  participantsJID,
+		GroupParent:   types.GroupParent{IsParent: request.Community},
+		GroupAnnounce: types.GroupAnnounce{IsAnnounce: request.Announce}, GroupLocked: types.GroupLocked{IsLocked: request.Locked}, GroupMembershipApprovalMode: types.GroupMembershipApprovalMode{IsJoinApprovalRequired: request.Approval},
+		GroupLinkedParent: types.GroupLinkedParent{LinkedParentJID: parent},
 	}
 
 	groupInfo, err := client.CreateGroup(ctx, groupConfig)

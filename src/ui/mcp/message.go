@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 
+	domainChat "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/chat"
 	domainMessage "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/message"
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/infrastructure/whatsapp"
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/pkg/mediastore"
@@ -19,6 +20,7 @@ import (
 )
 
 type MessageHandler struct {
+	chats          domainChat.IChatUsecase
 	messageService domainMessage.IMessageUsecase
 	resolver       deviceResolver
 }
@@ -29,7 +31,7 @@ func InitMcpMessage(messageService domainMessage.IMessageUsecase, resolver devic
 
 func (h *MessageHandler) AddMessageTools(mcpServer *server.MCPServer) {
 	tool := mcpg.NewTool("whatsapp_message",
-		mcpg.WithDescription("Operate on an existing WhatsApp message: react, poll_vote, edit, revoke (delete for everyone), delete (for me), mark_read, mark_played, star, unstar, pin, unpin, download_media, or download_media_batch (save selected attachments in one chat, with phone recovery for expired files)."),
+		mcpg.WithDescription("Operate on an existing WhatsApp message: react, select_reply (reply to an incoming list or button using a stored choice_id), poll_vote, edit, revoke (delete for everyone), delete (for me), mark_read, mark_played, star, unstar, pin, unpin, download_media, backfill_media (scan a page and recover missing files), or download_media_batch (save selected attachments in one chat, with phone recovery for expired files)."),
 		mcpg.WithTitleAnnotation("Message Operations"),
 		mcpg.WithReadOnlyHintAnnotation(false),
 		mcpg.WithDestructiveHintAnnotation(true),
@@ -55,10 +57,25 @@ func (h *MessageHandler) handleMessage(ctx context.Context, request mcpg.CallToo
 		return mcpg.NewToolResultError(err.Error()), nil
 	}
 	utils.SanitizePhone(&phone)
-	if action == "download_media_batch" {
+	if action == "download_media_batch" || action == "backfill_media" {
 		paired := device.PairedSender()
 		if paired == nil || ctx.Value(inlineMediaAuthKey{}) != true {
 			return mcpg.NewToolResultError("authenticated paired device required"), nil
+		}
+		if action == "backfill_media" {
+			if h.chats == nil || phone == "" {
+				return mcpg.NewToolResultError("chat store and phone required"), nil
+			}
+			ctx = whatsapp.ContextWithDevice(ctx, paired)
+			page, err := h.chats.GetChatMessages(ctx, domainChat.GetChatMessagesRequest{ChatJID: phone, MediaOnly: true, MessageType: request.GetString("message_type", ""), Limit: request.GetInt("limit", 25), Offset: request.GetInt("offset", 0)})
+			if err != nil {
+				return mcpg.NewToolResultError(err.Error()), nil
+			}
+			ids := make([]string, 0, len(page.Data))
+			for _, m := range page.Data {
+				ids = append(ids, m.ID)
+			}
+			return h.downloadBatch(ctx, phone, ids), nil
 		}
 		ids, err := request.RequireStringSlice("message_ids")
 		if err != nil || len(ids) == 0 || len(ids) > 25 || phone == "" {
@@ -72,6 +89,12 @@ func (h *MessageHandler) handleMessage(ctx context.Context, request mcpg.CallToo
 	}
 
 	switch action {
+	case "select_reply":
+		res, err := h.messageService.SelectReply(ctx, phone, messageID, request.GetString("choice_id", ""))
+		if err != nil {
+			return mcpg.NewToolResultError(err.Error()), nil
+		}
+		return mcpg.NewToolResultStructuredOnly(res), nil
 	case "poll_vote":
 		options, err := request.RequireStringSlice("options")
 		if err != nil {
@@ -248,6 +271,9 @@ func (h *MessageHandler) downloadBatch(ctx context.Context, phone string, ids []
 		res, err := h.messageService.DownloadMedia(ctx, domainMessage.DownloadMediaRequest{Phone: phone, MessageID: id, Chunked: true})
 		if err == nil {
 			item["status"] = "saved"
+			if res.Cached {
+				item["status"] = "cached"
+			}
 			item["filename"] = res.Filename
 			item["file_path"] = res.FilePath
 			item["file_size"] = res.FileSize

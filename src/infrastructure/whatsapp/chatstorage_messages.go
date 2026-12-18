@@ -75,6 +75,9 @@ func messageMetadata(message *domainChatStorage.Message, msg *waE2E.Message) {
 	message.MediaType, message.Filename, message.URL, message.DirectPath, message.MediaKey,
 		message.FileSHA256, message.FileEncSHA256, message.FileLength = utils.ExtractMediaInfo(msg)
 	message.ContextMetadata = utils.ExtractContextMetadata(msg)
+	if message.Content == "" && len(utils.ReplyChoices(utils.UnwrapMessage(msg))) > 0 {
+		message.Content = "[Interactive options]"
+	}
 	if ci := utils.ExtractContextInfo(utils.UnwrapMessage(msg)); ci != nil && (ci.IsForwarded != nil || ci.GetForwardingScore() > 0) {
 		forwarded := ci.GetIsForwarded() || ci.GetForwardingScore() > 0
 		message.Forwarded = &forwarded
@@ -128,6 +131,9 @@ func StoreMessageEvent(ctx context.Context, repo domainChatStorage.MessageEventS
 		return storeEditedMessage(ctx, repo, message, protocol, evt.Info.Sender.ToNonAD().String())
 	}
 	message.Content = utils.ExtractMessageTextFromProto(evt.Message)
+	if evt.SourceWebMsg != nil {
+		message.Starred = evt.SourceWebMsg.Starred
+	}
 	messageMetadata(message, evt.Message)
 	if message.Content == "" && message.MediaType == "" {
 		return nil

@@ -496,5 +496,7 @@ func (r *SQLRepository) getMigrations() []string {
 		sqliteChangeMigration,
 		// Migration 69: last observed vote per poll and voter.
 		sqliteVoteMigration,
+		// Migration 70: local and object-store attachment hints.
+		mediaCacheMigration,
 	}
 }

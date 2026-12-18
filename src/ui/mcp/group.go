@@ -66,7 +66,7 @@ func (h *GroupHandler) handleGroup(ctx context.Context, request mcpg.CallToolReq
 	case "create":
 		title := strings.TrimSpace(request.GetString("title", ""))
 		newGroupID, err := h.groupService.CreateGroup(ctx, domainGroup.CreateGroupRequest{
-			Title: title, Participants: participants,
+			Title: title, Participants: participants, Community: request.GetBool("community", false), Parent: request.GetString("community_id", ""), Announce: request.GetBool("announce", false), Locked: request.GetBool("locked", false), Approval: request.GetBool("join_approval", false),
 		})
 		if err != nil {
 			return mcpg.NewToolResultError(err.Error()), nil
