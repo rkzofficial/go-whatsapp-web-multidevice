@@ -112,6 +112,14 @@ func TestSchemas(t *testing.T) {
 		{"schedule get missing id", scheduleSchema, `{"action":"get"}`, true},
 
 		// ---- whatsapp_message ----
+		{"binary upload ticket", sendSchema, `{"type":"prepare_upload","filename":"example","file_size":5,"phone":"123","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}`, false},
+		{"incomplete upload ticket", sendSchema, `{"type":"prepare_upload","filename":"example","file_size":5,"phone":"123"}`, true},
+		{"staged document", sendSchema, `{"type":"document","phone":"123","upload_token":"token"}`, false},
+		{"duplicate sources", sendSchema, `{"type":"document","phone":"123","upload_token":"token","file_url":"https://example.org/doc"}`, true},
+		{"binary download", messageSchema, `{"action":"download_media","phone":"123","message_id":"abc","return":"transfer"}`, false},
+		{"gap requires chat", chatSchema, `{"action":"history_gaps"}`, true},
+		{"explicit anchor", chatSchema, `{"action":"request_history","chat_jid":"123","before_message_id":"abc"}`, false},
+		{"empty anchor", chatSchema, `{"action":"request_history","chat_jid":"123","before_message_id":" "}`, true},
 		{"msg react ok", messageSchema, `{"action":"react","phone":"628","message_id":"M1","emoji":"👍"}`, false},
 		{"msg react no emoji ok (removes reaction)", messageSchema, `{"action":"react","phone":"628","message_id":"M1"}`, false},
 		{"msg edit ok", messageSchema, `{"action":"edit","phone":"628","message_id":"M1","message":"new"}`, false},

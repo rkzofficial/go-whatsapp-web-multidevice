@@ -137,3 +137,42 @@ func (s serviceChat) HistoryGaps(ctx context.Context, jid string, seconds, limit
 	}
 	return s.chatStorageRepo.HistoryGaps(ctx, device, jid, seconds, limit, offset)
 }
+
+// HistoryPlan previews a page without sending any history requests. Pin a
+// single account for every lookup even if the device slot is paired again.
+func (s serviceChat) HistoryPlan(ctx context.Context, req chat.ListChatsRequest) (chat.HistoryPlanResponse, error) {
+	var out chat.HistoryPlanResponse
+	slot, _ := whatsapp.DeviceFromContext(ctx)
+	paired := slot.PairedSender()
+	if paired == nil {
+		return out, fmt.Errorf("history plan requires a paired device")
+	}
+	ctx = whatsapp.ContextWithDevice(ctx, paired)
+	page, err := s.ListChats(ctx, req)
+	if err != nil {
+		return out, err
+	}
+	out.Pagination = page.Pagination
+	out.Data = make([]chat.HistoryPlanEntry, 0, len(page.Data))
+	out.Ready = []string{}
+	for _, item := range page.Data {
+		if err := ctx.Err(); err != nil {
+			return chat.HistoryPlanResponse{}, err
+		}
+		entry := chat.HistoryPlanEntry{Name: item.Name, Status: "unsupported_chat"}
+		entry.ChatJID = item.JID
+		if historyJID.MatchString(item.JID) {
+			entry.HistoryCoverageResponse, err = s.HistoryCoverage(ctx, item.JID)
+			if err != nil {
+				return chat.HistoryPlanResponse{}, err
+			}
+			entry.Status = "no_local_anchor"
+			if entry.HasAnchor {
+				entry.Status = "ready"
+				out.Ready = append(out.Ready, item.JID)
+			}
+		}
+		out.Data = append(out.Data, entry)
+	}
+	return out, nil
+}

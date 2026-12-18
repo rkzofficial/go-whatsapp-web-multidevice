@@ -157,6 +157,17 @@ type DeleteChatRequest struct {
 	ChatJID string `json:"chat_jid" uri:"chat_jid"`
 }
 
+type HistoryPlanEntry struct {
+	HistoryCoverageResponse
+	Name   string `json:"name"`
+	Status string `json:"status"`
+}
+type HistoryPlanResponse struct {
+	Data       []HistoryPlanEntry  `json:"data"`
+	Ready      []string            `json:"ready_chat_jids"`
+	Pagination pagination.Metadata `json:"pagination"`
+}
+
 type HistoryCoverageResponse struct {
 	ChatJID    string `json:"chat_jid"`
 	OldestID   string `json:"oldest_id,omitempty"`
