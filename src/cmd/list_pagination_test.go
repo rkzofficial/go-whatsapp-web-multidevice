@@ -244,6 +244,8 @@ func TestMuseArchive(t *testing.T) {
 	checkListPage(t, page, "id", nil, 25, 0, 0)
 	flags := call("office", `{"action":"search_messages","starred_only":true,"forwarded_only":true}`, false)
 	checkListPage(t, flags, "id", []string{"office-02"}, 25, 0, 1)
+	archive := call("sales", `{"action":"export_archive","limit":4}`, false)
+	checkListPage(t, archive, "id", []string{"sales-00", "sales-00", "sales-01", "sales-01"}, 4, 0, 4)
 	snapshot := call("sales", `{"action":"message_checkpoint"}`, false)
 	checkpoint := snapshot["next_checkpoint"].(string)
 	require.NotEmpty(t, checkpoint)

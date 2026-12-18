@@ -236,6 +236,26 @@ func preparePollWebhookPayload(ctx context.Context, client *whatsmeow.Client, st
 			return payload
 		}
 		names, hashes, status := resolvePollSelections(definition, vote.GetSelectedOptions())
+		if writer, ok := store.(domainChatStorage.PollVoteWriter); ok && definition != nil && evt.Info.Sender.User != "" {
+			// Do not attribute an ID-only fallback from another chat to this voter.
+			for _, jid := range chatIDs {
+				if jid != definition.ChatJID {
+					continue
+				}
+				voter := NormalizeJIDFromLID(ctx, evt.Info.Sender, client).ToNonAD().String()
+				if evt.Info.IsFromMe {
+					voter = deviceID
+				}
+				at := update.GetSenderTimestampMS()
+				if at <= 0 {
+					at = evt.Info.Timestamp.UnixMilli()
+				}
+				if err := writer.ObserveVote(ctx, deviceID, jid, pollID, voter, at, hashes); err != nil {
+					logrus.WithError(err).Warn("Could not record observed poll vote")
+				}
+				break
+			}
+		}
 		payload.SelectedOptions = &names
 		payload.SelectedOptionHashes = &hashes
 		payload.ResolutionStatus = status

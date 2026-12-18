@@ -133,7 +133,7 @@ const chatSchema = `{
   "type": "object",
   "required": ["action"],
   "properties": {
-    "action": {"type": "string", "enum": ["message_checkpoint","message_changes","lists","list_members","message_edits","list_polls","poll_info","list_chats","list_contacts","contact_labels","set_alias","remove_alias","add_tag","remove_tag","get_messages","search_messages","message_context","export_messages","history_plan","history_gaps","history_coverage","list_calls","mute","unmute","delete","archive","pin","read","set_disappearing","request_history","backfill_history"], "description": "Chat/contact query or chat setting. request_history asks the phone for older messages, anchored at before_message_id or the oldest stored message; they arrive asynchronously via history sync"},
+    "action": {"type": "string", "enum": ["export_archive","message_checkpoint","message_changes","lists","list_members","message_edits","list_polls","poll_info","list_chats","list_contacts","contact_labels","set_alias","remove_alias","add_tag","remove_tag","get_messages","search_messages","message_context","export_messages","history_plan","history_gaps","history_coverage","list_calls","mute","unmute","delete","archive","pin","read","set_disappearing","request_history","backfill_history"], "description": "Chat/contact query or chat setting. request_history asks the phone for older messages, anchored at before_message_id or the oldest stored message; they arrive asynchronously via history sync"},
     "device_id": {"type": "string", "description": "Act as this device instead of the connection default"},
     "chat_jid": {"type": "string", "description": "Required for message_context, export_messages, history_coverage, mute, unmute. Optional for list_calls. get_messages/delete/archive/pin/read/set_disappearing/request_history: chat JID (e.g. 628@s.whatsapp.net or group@g.us)"},
     "limit": {"type": "integer", "minimum": 0, "maximum": 100, "description": "list_chats/get_messages: rows per page, 1-100 (default 25). list_contacts: rows per page; omit or 0 returns all contacts"},
@@ -169,6 +169,7 @@ const chatSchema = `{
   "allOf": [
     {"if": {"properties": {"action": {"enum": ["get_messages","export_messages","history_gaps","history_coverage","unmute","remove_alias","delete"]}}}, "then": {"required": ["chat_jid"]}},
     {"if":{"properties":{"action":{"enum":["set_alias","add_tag","remove_tag"]}}},"then":{"required":["chat_jid","label"]}},
+    {"if":{"properties":{"action":{"const":"export_archive"}}},"then":{"not":{"required":["chat_jid"]},"properties":{"limit":{"minimum":1}}}},
     {"if":{"properties":{"action":{"const":"message_changes"}}},"then":{"required":["since"],"properties":{"limit":{"minimum":1}}}},
     {"if":{"properties":{"action":{"const":"list_members"}}},"then":{"required":["label_id"]}},
     {"if":{"properties":{"action":{"enum":["message_context","message_edits","poll_info"]}}},"then":{"required":["chat_jid","message_id"]}},

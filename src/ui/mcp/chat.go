@@ -33,7 +33,7 @@ func InitMcpChat(chatService domainChat.IChatUsecase, userService contactLister,
 
 func (h *ChatHandler) AddChatTools(mcpServer *server.MCPServer) {
 	tool := mcpg.NewTool("whatsapp_chat",
-		mcpg.WithDescription("Query and manage WhatsApp chats and contacts: message_checkpoint (current archive position), message_changes (read or wait for changes), list_chats, list_contacts, list_polls, poll_info (stored choices), message_edits, lists and list_members (observed WhatsApp Lists), contact_labels (find local aliases and tags), set_alias/remove_alias/add_tag/remove_tag (local to this account), get_messages (chat history with filters), search_messages (find text across all stored chats on one device), message_context (surrounding messages), export_messages (oldest first), history_plan (preview ready and blocked chats without requesting history), history_coverage (stored date range), history_gaps (find long pauses for review), list_calls, mute/unmute, archive/unarchive, delete (remove this account’s chat and local history), pin/unpin, read (mark the chat as read or unread, without read receipts), set_disappearing (disappearing-message timer), backfill_history (request older batches for multiple chats), or request_history (ask the phone to sync older messages of a chat)."),
+		mcpg.WithDescription("Query and manage WhatsApp chats and contacts: message_checkpoint (current archive position), message_changes (read or wait for changes), list_chats, list_contacts, list_polls, poll_info (choices and partial observed votes), message_edits, lists and list_members (observed WhatsApp Lists), contact_labels (find local aliases and tags), set_alias/remove_alias/add_tag/remove_tag (local to this account), get_messages (chat history with filters), search_messages (find text across all stored chats on one device), message_context (surrounding messages), export_archive (all stored chats oldest first), export_messages (one chat oldest first), history_plan (preview ready and blocked chats without requesting history), history_coverage (stored date range), history_gaps (find long pauses for review), list_calls, mute/unmute, archive/unarchive, delete (remove this account’s chat and local history), pin/unpin, read (mark the chat as read or unread, without read receipts), set_disappearing (disappearing-message timer), backfill_history (request older batches for multiple chats), or request_history (ask the phone to sync older messages of a chat)."),
 		mcpg.WithTitleAnnotation("Chat Management"),
 		mcpg.WithReadOnlyHintAnnotation(false),
 		mcpg.WithDestructiveHintAnnotation(true),
@@ -206,7 +206,7 @@ func (h *ChatHandler) handleChat(ctx context.Context, request mcpg.CallToolReque
 			return mcpg.NewToolResultError(err.Error()), nil
 		}
 		return mcpg.NewToolResultStructuredOnly(resp), nil
-	case "get_messages", "search_messages", "export_messages":
+	case "get_messages", "search_messages", "export_messages", "export_archive":
 		if action == "search_messages" {
 			if _, set := request.GetArguments()["chat_jid"]; set {
 				return mcpg.NewToolResultError("omit chat_jid for search_messages"), nil
@@ -231,8 +231,8 @@ func (h *ChatHandler) handleChat(ctx context.Context, request mcpg.CallToolReque
 		req := domainChat.GetChatMessagesRequest{
 			StarredOnly:   request.GetBool("starred_only", false),
 			ForwardedOnly: request.GetBool("forwarded_only", false),
-			SenderJID:     sender, MessageType: request.GetString("message_type", ""), OldestFirst: action == "export_messages",
-			AcrossChats: action == "search_messages",
+			SenderJID:     sender, MessageType: request.GetString("message_type", ""), OldestFirst: action == "export_messages" || action == "export_archive",
+			AcrossChats: action == "search_messages" || action == "export_archive",
 			ChatJID:     chatJID,
 			Limit:       request.GetInt("limit", 0),
 			Offset:      request.GetInt("offset", 0),

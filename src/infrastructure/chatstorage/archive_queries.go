@@ -80,13 +80,13 @@ func (r *SQLRepository) StoredPolls(ctx context.Context, device string, q chat.A
 	}
 	defer rows.Close()
 	out := []chat.StoredPoll{}
+	var opts []storage.PollOption
 	for rows.Next() {
 		var p chat.StoredPoll
 		var raw string
 		if err := rows.Scan(&p.ChatJID, &p.MessageID, &p.Question, &raw, &p.Selectable, &p.Version); err != nil {
 			return nil, err
 		}
-		var opts []storage.PollOption
 		if err := json.Unmarshal([]byte(raw), &opts); err != nil {
 			return nil, err
 		}
@@ -95,7 +95,13 @@ func (r *SQLRepository) StoredPolls(ctx context.Context, device string, q chat.A
 		}
 		out = append(out, p)
 	}
-	return out, rows.Err()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(out) == 1 && q.MessageID != "" {
+		out[0].Results, err = r.pollResults(ctx, device, q, opts)
+	}
+	return out, err
 }
 
 func (r *SQLRepository) StoredEdits(ctx context.Context, device string, q chat.ArchiveQuery) ([]chat.StoredEdit, error) {

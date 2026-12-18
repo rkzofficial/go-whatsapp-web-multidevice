@@ -29,11 +29,21 @@ func testArchive(t *testing.T, r *SQLRepository) {
 		}
 	}
 	q := chat.ArchiveQuery{ChatJID: "first", MessageID: "same", Limit: 10}
+	require.NoError(t, r.ObserveVote(ctx, "a", "first", "same", "v", 10, []string{"private", "private", "unrecognized"}))
+	require.NoError(t, r.ObserveVote(ctx, "b", "first", "same", "other", 11, []string{"private"}))
 	polls, err := r.StoredPolls(ctx, "a", q)
 	require.NoError(t, err)
 	require.Len(t, polls, 1)
 	require.Equal(t, "afirst", polls[0].Question)
 	require.Equal(t, []string{"yes"}, polls[0].Options)
+	require.Len(t, polls[0].Results.Voters, 1)
+	require.Equal(t, 1, polls[0].Results.Counts["yes"])
+	require.Equal(t, []string{"unrecognized"}, polls[0].Results.Voters[0].Unknown)
+	require.NoError(t, r.ObserveVote(ctx, "a", "first", "same", "v", 11, nil))
+	require.NoError(t, r.ObserveVote(ctx, "a", "first", "same", "v", 10, []string{"private"}))
+	polls, err = r.StoredPolls(ctx, "a", q)
+	require.NoError(t, err)
+	require.Empty(t, polls[0].Results.Voters)
 	edits, err := r.StoredEdits(ctx, "b", q)
 	require.NoError(t, err)
 	require.Len(t, edits, 1)

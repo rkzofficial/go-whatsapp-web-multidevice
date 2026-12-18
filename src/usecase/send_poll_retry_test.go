@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aldinokemal/go-whatsapp-web-multidevice/domains/chat"
 	db "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/chatstorage"
 	domainMessage "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/message"
 	domainSend "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/send"
@@ -232,6 +233,10 @@ func TestPollVoteUsesOriginalSenderAndScopedOptions(t *testing.T) {
 		response, err := f.service.PollVote(ctx, req)
 		require.NoError(t, err)
 		require.Equal(t, "vote", response.MessageID)
+		polls, err := f.repo.StoredPolls(ctx, scopeDeviceB, chat.ArchiveQuery{ChatJID: scopeGroup.String(), MessageID: "poll", Limit: 1})
+		require.NoError(t, err)
+		require.Len(t, polls, 1)
+		require.Equal(t, len(options), polls[0].Results.Counts["Sushi"])
 		require.Equal(t, creator.String(), sent.GetPollUpdateMessage().GetPollCreationMessageKey().GetParticipant())
 		vote, err := client.DecryptPollVote(ctx, &events.Message{Info: types.MessageInfo{MessageSource: types.MessageSource{Chat: scopeGroup, Sender: voter, IsGroup: true}, ID: "vote"}, Message: sent})
 		require.NoError(t, err)

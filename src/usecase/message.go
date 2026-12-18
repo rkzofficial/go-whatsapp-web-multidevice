@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -322,6 +323,19 @@ func (service serviceMessage) PollVote(ctx context.Context, request domainMessag
 	sent, err := service.sendMessage(ctx, client, chat, msg)
 	if err != nil {
 		return response, err
+	}
+	if writer, ok := service.chatStorageRepo.(domainChatStorage.PollVoteWriter); ok {
+		hashes := make([]string, 0, len(request.Options))
+		for _, hash := range whatsmeow.HashPollOptions(request.Options) {
+			hashes = append(hashes, hex.EncodeToString(hash))
+		}
+		at := msg.GetPollUpdateMessage().GetSenderTimestampMS()
+		if at <= 0 {
+			at = sent.Timestamp.UnixMilli()
+		}
+		if err := writer.ObserveVote(ctx, device.JID(), chat.String(), request.MessageID, device.JID(), at, hashes); err != nil {
+			logrus.WithError(err).Warn("Poll vote delivered but could not update local results")
+		}
 	}
 	return domainMessage.GenericResponse{MessageID: sent.ID, Status: "Poll vote sent"}, nil
 }

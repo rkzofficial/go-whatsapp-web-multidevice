@@ -293,7 +293,7 @@ func (r *SQLRepository) filteredMessagesQuery(filter *domainChatStorage.MessageF
 		parts = append(parts, " AND forwarded = TRUE")
 	}
 	if filter.AcrossChats {
-		if filter.ChatJID != "" || (strings.TrimSpace(filter.Search) == "" && !filter.StarredOnly && !filter.ForwardedOnly) || filter.Limit < 1 || filter.Limit > 100 {
+		if filter.ChatJID != "" || (strings.TrimSpace(filter.Search) == "" && !filter.OldestFirst && !filter.StarredOnly && !filter.ForwardedOnly) || filter.Limit < 1 || filter.Limit > 100 {
 			return "", nil, fmt.Errorf("invalid cross-chat search")
 		}
 		if filter.Search != "" {

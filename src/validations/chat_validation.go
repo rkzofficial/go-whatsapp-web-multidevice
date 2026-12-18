@@ -33,7 +33,7 @@ func ValidateGetChatMessages(ctx context.Context, request *domainChat.GetChatMes
 	err := validation.ValidateStructWithContext(ctx, request,
 		validation.Field(&request.MessageType, validation.In("text", "image", "audio", "ptt", "video", "document", "sticker", "call")),
 		validation.Field(&request.ChatJID, validation.When(request.AcrossChats, validation.Empty).Else(validation.Required)),
-		validation.Field(&request.Search, validation.When(request.AcrossChats && !request.StarredOnly && !request.ForwardedOnly, validation.Required), validation.When(request.AcrossChats, validation.Length(0, 512))),
+		validation.Field(&request.Search, validation.When(request.AcrossChats && !request.OldestFirst && !request.StarredOnly && !request.ForwardedOnly, validation.Required), validation.When(request.AcrossChats, validation.Length(0, 512))),
 		listLimit(&request.Limit),
 		validation.Field(&request.Offset, validation.Min(0)),
 	)

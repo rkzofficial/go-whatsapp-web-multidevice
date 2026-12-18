@@ -494,5 +494,7 @@ func (r *SQLRepository) getMigrations() []string {
 		observedListsMigration,
 		// Migration 68: per-account incremental message journal.
 		sqliteChangeMigration,
+		// Migration 69: last observed vote per poll and voter.
+		sqliteVoteMigration,
 	}
 }

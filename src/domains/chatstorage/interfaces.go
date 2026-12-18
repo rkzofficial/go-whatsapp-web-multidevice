@@ -98,6 +98,7 @@ type ContactLabelStore interface {
 }
 
 type IChatStorageRepository interface {
+	PollVoteWriter
 	ArchiveReader
 	ObserveList(context.Context, string, chat.ListObservation) error
 	ContactLabelStore
@@ -214,4 +215,8 @@ type IChatStorageRepository interface {
 
 	// Schema operations
 	InitializeSchema() error
+}
+
+type PollVoteWriter interface {
+	ObserveVote(ctx context.Context, device, chatJID, pollID, voter string, stamp int64, hashes []string) error
 }
