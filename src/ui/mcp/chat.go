@@ -33,7 +33,7 @@ func InitMcpChat(chatService domainChat.IChatUsecase, userService contactLister,
 
 func (h *ChatHandler) AddChatTools(mcpServer *server.MCPServer) {
 	tool := mcpg.NewTool("whatsapp_chat",
-		mcpg.WithDescription("Query and manage WhatsApp chats and contacts: list_chats, list_contacts, contact_labels (find local aliases and tags), set_alias/remove_alias/add_tag/remove_tag (local to this account), get_messages (chat history with filters), search_messages (find text across all stored chats on one device), message_context (surrounding messages), export_messages (oldest first), history_coverage (stored date range), list_calls, mute/unmute, archive/unarchive, delete (remove this account’s chat and local history), pin/unpin, read (mark the chat as read or unread, without read receipts), set_disappearing (disappearing-message timer), backfill_history (request older batches for multiple chats), or request_history (ask the phone to sync older messages of a chat)."),
+		mcpg.WithDescription("Query and manage WhatsApp chats and contacts: list_chats, list_contacts, contact_labels (find local aliases and tags), set_alias/remove_alias/add_tag/remove_tag (local to this account), get_messages (chat history with filters), search_messages (find text across all stored chats on one device), message_context (surrounding messages), export_messages (oldest first), history_coverage (stored date range), history_gaps (find long pauses for review), list_calls, mute/unmute, archive/unarchive, delete (remove this account’s chat and local history), pin/unpin, read (mark the chat as read or unread, without read receipts), set_disappearing (disappearing-message timer), backfill_history (request older batches for multiple chats), or request_history (ask the phone to sync older messages of a chat)."),
 		mcpg.WithTitleAnnotation("Chat Management"),
 		mcpg.WithReadOnlyHintAnnotation(false),
 		mcpg.WithDestructiveHintAnnotation(true),
@@ -82,6 +82,12 @@ func (h *ChatHandler) handleChat(ctx context.Context, request mcpg.CallToolReque
 			return mcpg.NewToolResultError(err.Error()), nil
 		}
 		return mcpg.NewToolResultStructuredOnly(resp), nil
+	case "history_gaps":
+		gaps, err := h.chatService.HistoryGaps(ctx, chatJID, request.GetInt("min_gap_seconds", 86400), request.GetInt("limit", 25), request.GetInt("offset", 0))
+		if err != nil {
+			return mcpg.NewToolResultError(err.Error()), nil
+		}
+		return mcpg.NewToolResultStructured(map[string]any{"chat_jid": chatJID, "gaps": gaps}, "Long pauses can reflect normal inactivity. Use request_history with before_message_id to request earlier messages."), nil
 	case "history_coverage":
 		resp, err := h.chatService.HistoryCoverage(ctx, chatJID)
 		if err != nil {
@@ -262,8 +268,9 @@ func (h *ChatHandler) handleChat(ctx context.Context, request mcpg.CallToolReque
 		return mcpg.NewToolResultStructuredOnly(map[string]any{"chats": results}), nil
 	case "request_history":
 		resp, err := h.chatService.RequestChatHistory(ctx, domainChat.RequestChatHistoryRequest{
-			ChatJID: chatJID,
-			Count:   request.GetInt("count", 0),
+			BeforeID: request.GetString("before_message_id", ""),
+			ChatJID:  chatJID,
+			Count:    request.GetInt("count", 0),
 		})
 		if err != nil {
 			return mcpg.NewToolResultError(err.Error()), nil

@@ -76,7 +76,7 @@ func validatePhoneNumber(phone string) error {
 	return nil
 }
 
-var statusColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+var statusColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$`)
 
 func ValidateSendMessage(ctx context.Context, request domainSend.MessageRequest) error {
 	err := validation.ValidateStructWithContext(ctx, &request,
@@ -108,7 +108,7 @@ func ValidateSendMessage(ctx context.Context, request domainSend.MessageRequest)
 		}
 		for _, color := range []string{request.BackgroundColor, request.TextColor} {
 			if color != "" && !statusColor.MatchString(color) {
-				return pkgError.ValidationError("status colors must use #RRGGBB")
+				return pkgError.ValidationError("status colors must use #RRGGBB or #AARRGGBB")
 			}
 		}
 		if _, ok := waE2E.ExtendedTextMessage_FontType_value[strings.ToUpper(request.Font)]; request.Font != "" && !ok {

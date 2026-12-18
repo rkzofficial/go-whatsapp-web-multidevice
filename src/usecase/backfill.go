@@ -129,3 +129,11 @@ func waitForOlder(ctx context.Context, src historySource, jid string, sent chat.
 		}
 	}
 }
+
+func (s serviceChat) HistoryGaps(ctx context.Context, jid string, seconds, limit, offset int) ([]chat.HistoryGap, error) {
+	device := storageDeviceID(ctx)
+	if device == "" || !historyJID.MatchString(jid) || seconds < 1 || limit < 1 || limit > 100 || offset < 0 {
+		return nil, fmt.Errorf("expected a person or group chat, positive gap, limit 1-100 and nonnegative offset")
+	}
+	return s.chatStorageRepo.HistoryGaps(ctx, device, jid, seconds, limit, offset)
+}

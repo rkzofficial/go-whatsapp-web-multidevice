@@ -1729,12 +1729,12 @@ paths:
                     Use special keyword "@everyone" to mention all group participants.
                 background_color:
                   type: string
-                  pattern: '^#[0-9a-fA-F]{6}$'
+                  pattern: '^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$'
                   example: '#14532D'
                   description: Background color for text sent to status@broadcast only.
                 text_color:
                   type: string
-                  pattern: '^#[0-9a-fA-F]{6}$'
+                  pattern: '^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$'
                   example: '#FFFFFF'
                   description: Text color for status@broadcast only.
                 font:

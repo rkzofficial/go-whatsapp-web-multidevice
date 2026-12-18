@@ -109,6 +109,7 @@ type IChatStorageRepository interface {
 	// GetOldestMessageByDevice returns the earliest stored message for a chat,
 	// used to anchor on-demand history sync requests. Returns nil (no error)
 	// when the chat has no stored messages.
+	HistoryGaps(ctx context.Context, device, jid string, seconds, limit, offset int) ([]chat.HistoryGap, error)
 	GetOldestMessageByDevice(deviceID, chatJID string) (*Message, error)
 	// GetNewestMessageAnchor returns only the identity, sender, direction and time of the newest non-call message.
 	GetNewestMessageAnchor(ctx context.Context, deviceID string, chatJIDs ...string) (*Message, error)

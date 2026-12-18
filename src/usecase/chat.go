@@ -28,6 +28,7 @@ type chatLookup interface {
 
 type chatStore interface {
 	domainChatStorage.ContactLabelStore
+	GetMessageByIDChatAndDevice(deviceID, chatJID, id string) (*domainChatStorage.Message, error)
 	chatLookup
 	StoreChat(*domainChatStorage.Chat) error
 	GetPrivateChatNames(deviceID string) (map[string]string, error)
@@ -35,6 +36,7 @@ type chatStore interface {
 	GetFilteredChatCount(*domainChatStorage.ChatFilter) (int64, error)
 	GetMessages(*domainChatStorage.MessageFilter) ([]*domainChatStorage.Message, error)
 	GetFilteredMessageCount(*domainChatStorage.MessageFilter) (int64, error)
+	HistoryGaps(ctx context.Context, device, jid string, seconds, limit, offset int) ([]domainChat.HistoryGap, error)
 	GetOldestMessageByDevice(deviceID, chatJID string) (*domainChatStorage.Message, error)
 	GetNewestMessageAnchor(ctx context.Context, deviceID string, chatJIDs ...string) (*domainChatStorage.Message, error)
 	DeleteChatByDevice(deviceID string, through, storedBefore time.Time, chatJIDs ...string) error
@@ -707,9 +709,17 @@ func (service serviceChat) RequestChatHistory(ctx context.Context, request domai
 	if parsed, parseErr := utils.ParseJID(request.ChatJID); parseErr == nil {
 		lookupJID = parsed.String()
 	}
-	oldest, err := service.chatStorageRepo.GetOldestMessageByDevice(deviceID, lookupJID)
+	var oldest *domainChatStorage.Message
+	if request.BeforeID != "" {
+		oldest, err = service.chatStorageRepo.GetMessageByIDChatAndDevice(deviceID, lookupJID, request.BeforeID)
+		if err == nil && (oldest == nil || oldest.MediaType == "call" || oldest.Timestamp.IsZero()) {
+			return response, pkgError.ValidationError("history anchor must be a stored message in this chat")
+		}
+	} else {
+		oldest, err = service.chatStorageRepo.GetOldestMessageByDevice(deviceID, lookupJID)
+	}
 	if err != nil {
-		logrus.WithError(err).WithField("chat_jid", request.ChatJID).Error("Failed to look up oldest stored message")
+		logrus.WithError(err).WithField("chat_jid", request.ChatJID).Error("Failed to look up history anchor")
 		return response, err
 	}
 	if oldest == nil {

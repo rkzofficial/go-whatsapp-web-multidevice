@@ -967,6 +967,12 @@ func TestStyledStatusAndCustomPreview(t *testing.T) {
 	require.NotNil(t, sent.Font)
 	require.Equal(t, waE2E.ExtendedTextMessage_SYSTEM, sent.GetFont())
 	require.True(t, sent.GetContextInfo().GetFeatureEligibilities().GetCanBeReshared())
+	req.BackgroundColor, req.TextColor = "#8000aa33", "#00000000"
+	_, err = service.SendText(ctx, req)
+	require.NoError(t, err)
+	require.Equal(t, uint32(0x8000aa33), sent.GetBackgroundArgb())
+	require.NotNil(t, sent.TextArgb)
+	require.Zero(t, sent.GetTextArgb())
 	req.AllowReshare = false
 	req.Phone = scopeMember.String()
 	_, err = service.SendText(ctx, req)

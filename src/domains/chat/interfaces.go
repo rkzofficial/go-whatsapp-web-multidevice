@@ -10,6 +10,7 @@ type IChatUsecase interface {
 	ChangeContactLabel(context.Context, LabelRequest) error
 	ContactLabels(context.Context, LabelQuery) (pagination.Page[ContactLabel], error)
 	BackfillHistory(context.Context, BackfillRequest) ([]BackfillResult, error)
+	HistoryGaps(ctx context.Context, jid string, seconds, limit, offset int) ([]HistoryGap, error)
 	HistoryCoverage(ctx context.Context, chatJID string) (HistoryCoverageResponse, error)
 	MuteChat(ctx context.Context, request MuteChatRequest) error
 	ListChats(ctx context.Context, request ListChatsRequest) (response ListChatsResponse, err error)

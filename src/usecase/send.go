@@ -609,7 +609,10 @@ func statusColor(color string) *uint32 {
 	if color == "" {
 		return nil
 	}
-	rgb, _ := strconv.ParseUint(color[1:], 16, 24)
+	rgb, _ := strconv.ParseUint(color[1:], 16, 32)
+	if len(color) == 9 {
+		return proto.Uint32(uint32(rgb))
+	}
 	return proto.Uint32(0xff000000 | uint32(rgb))
 }
 

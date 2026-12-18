@@ -102,9 +102,18 @@ type SetDisappearingTimerResponse struct {
 }
 
 // RequestChatHistory operations (on-demand history sync)
+type HistoryGap struct {
+	PreviousID   string `json:"previous_id"`
+	PreviousTime string `json:"previous_time"`
+	BeforeID     string `json:"before_message_id"`
+	BeforeTime   string `json:"before_time"`
+	Seconds      int64  `json:"seconds"`
+}
+
 type RequestChatHistoryRequest struct {
-	ChatJID string `json:"chat_jid" uri:"chat_jid"`
-	Count   int    `json:"count"`
+	BeforeID string `json:"-"` // MCP-only explicit local anchor
+	ChatJID  string `json:"chat_jid" uri:"chat_jid"`
+	Count    int    `json:"count"`
 }
 
 type RequestChatHistoryResponse struct {

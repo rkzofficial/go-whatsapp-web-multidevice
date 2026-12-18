@@ -450,7 +450,7 @@ func TestGetChatMessagesExposesReferralMetadata(t *testing.T) {
 }
 
 type chatUsecaseRepoStub struct {
-	domainChatStorage.ContactLabelStore
+	chatStore
 	chat                  *domainChatStorage.Chat
 	chats                 []*domainChatStorage.Chat
 	messages              []*domainChatStorage.Message
@@ -987,5 +987,27 @@ func TestArchiveSearchRequiresExplicitScopeAndText(t *testing.T) {
 	for _, bad := range []domainChat.GetChatMessagesRequest{{Search: "invoice"}, {AcrossChats: true, Search: "   "}, {AcrossChats: true, Search: "invoice", ChatJID: "one"}, {AcrossChats: true, Search: "invoice", Limit: 101}} {
 		_, err = svc.GetChatMessages(ctx, bad)
 		require.Error(t, err)
+	}
+}
+
+type historyAnchorStore struct {
+	chatUsecaseRepoStub
+	lookup [3]string
+	row    *domainChatStorage.Message
+}
+
+func (s *historyAnchorStore) GetMessageByIDChatAndDevice(device, jid, id string) (*domainChatStorage.Message, error) {
+	s.lookup = [3]string{device, jid, id}
+	return s.row, nil
+}
+func TestHistoryBeforeRequiresLocalAnchor(t *testing.T) {
+	account := types.NewJID("15550100000", types.DefaultUserServer)
+	ctx := whatsapp.ContextWithDevice(t.Context(), whatsapp.NewDeviceInstance(account.String(), &whatsmeow.Client{Store: &store.Device{ID: &account}}, nil))
+	for _, row := range []*domainChatStorage.Message{nil, {MediaType: "call", Timestamp: time.Now()}} {
+		repo := &historyAnchorStore{row: row}
+		_, err := NewChatService(repo).RequestChatHistory(ctx, domainChat.RequestChatHistoryRequest{ChatJID: "15550100001", BeforeID: "specific"})
+		require.ErrorContains(t, err, "history anchor")
+		require.Equal(t, [3]string{account.String(), "15550100001@s.whatsapp.net", "specific"}, repo.lookup)
+		require.False(t, repo.oldestMessageCalled)
 	}
 }
