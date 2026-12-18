@@ -18,7 +18,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
-func newTestSQLiteRepository(t *testing.T) *SQLiteRepository {
+func newTestSQLiteRepository(t testing.TB) *SQLiteRepository {
 	t.Helper()
 
 	db, err := sql.Open(sqlite.DriverName, filepath.Join(t.TempDir(), "chatstorage.db"))

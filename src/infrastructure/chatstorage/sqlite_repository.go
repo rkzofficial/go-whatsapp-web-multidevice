@@ -13,6 +13,7 @@ type SQLiteRepository = SQLRepository
 
 // SQLRepository shares business rules between SQLite and PostgreSQL.
 type SQLRepository struct {
+	fts5             bool
 	db               *sql.DB
 	postgres         bool
 	removeBlastAsset func(id, assetJSON string)
@@ -26,7 +27,7 @@ func NewStorageRepository(db *sql.DB) domainChatStorage.IChatStorageRepository {
 }
 
 // NewStorageRepositoryWithMedia removes owned uploads after a successful device purge.
-func NewStorageRepositoryWithMedia(db *sql.DB, removeBlastAsset func(id, assetJSON string)) domainChatStorage.IChatStorageRepository {
+func NewStorageRepositoryWithMedia(db *sql.DB, removeBlastAsset func(id, assetJSON string)) *SQLRepository {
 	_, postgres := db.Driver().(*pq.Driver)
 	return &SQLRepository{db: db, postgres: postgres, removeBlastAsset: removeBlastAsset}
 }

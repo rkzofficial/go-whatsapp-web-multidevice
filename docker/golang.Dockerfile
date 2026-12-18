@@ -15,7 +15,7 @@ RUN go mod download
 
 # Copy source and build
 COPY ./src .
-RUN go build -trimpath -ldflags="-w -s" -o /app/whatsapp
+RUN go build -tags sqlite_fts5 -trimpath -ldflags="-w -s" -o /app/whatsapp
 RUN --mount=type=bind,from=voip-assets,target=/assets \
     source_dir="" && \
     if [ -n "$(ls -A /assets)" ]; then source_dir=/assets; fi && \

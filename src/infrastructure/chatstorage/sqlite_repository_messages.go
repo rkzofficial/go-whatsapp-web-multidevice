@@ -288,6 +288,12 @@ func (r *SQLRepository) filteredMessagesQuery(filter *domainChatStorage.MessageF
 		if filter.ChatJID != "" || strings.TrimSpace(filter.Search) == "" || filter.Limit < 1 || filter.Limit > 100 {
 			return "", nil, fmt.Errorf("invalid cross-chat search")
 		}
+		if r.fts5 {
+			if phrase := trigramPhrase(filter.Search); phrase != "" {
+				parts = append(parts, " AND rowid IN (SELECT rowid FROM muse_search_v1 WHERE muse_search_v1 MATCH ?)")
+				args = append(args, phrase)
+			}
+		}
 		// Match literal text, including SQL wildcard characters.
 		if r.postgres {
 			parts = append(parts, " AND strpos(lower(content), lower(?)) > 0")

@@ -911,6 +911,9 @@ func initApp(ctx context.Context) services {
 		logrus.WithError(err).Fatal("Failed to initialize chat storage schema")
 	}
 
+	if err := repo.ConfigureSearch(viper.GetBool("chat_storage_fts5")); err != nil {
+		logrus.WithError(err).Fatal("Cannot initialize archive search. Enable sqlite_fts5 or purego build support before changing CHAT_STORAGE_FTS5")
+	}
 	whatsappDB := whatsapp.InitWaDB(ctx, config.DBURI)
 	var keysDB *sqlstore.Container
 	if config.DBKeysURI != "" {
