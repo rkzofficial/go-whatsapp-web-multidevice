@@ -19,7 +19,7 @@ Use `whatsapp_chat` with the paired device ID. The following read actions requir
 | `history_plan` | Preview a page of chats using the same filters as `list_chats`. Each entry is `ready`, `no_local_anchor` or `unsupported_chat`. Only `ready_chat_jids` on the current page can go into backfill. Split into groups of up to 25. |
 | `history_gaps` | Find intervals at least `min_gap_seconds` long (default 86400) in one chat. Results include `before_message_id` for the later message. Review before requesting history. Inactivity also produces gaps. |
 | `history_coverage` | Check the oldest and newest stored message IDs and timestamps for one chat. Synthetic call records are excluded. A date range cannot establish that every message is present. |
-| `list_calls` | Read stored incoming call records, optionally filtered by `chat_jid`. |
+| `list_calls` | Read stored call offers and synced call logs, optionally filtered by `chat_jid`. |
 | `list_contacts` | Filter by name or JID using `search` before pagination. |
 | `contact_labels` | Find local aliases and tags by `search` or `chat_jid`. Use the returned JID for subsequent calls. |
 
@@ -65,6 +65,10 @@ History repair checks five windows by default. Set `limit`, `offset`, `count`, `
 The cache records a path after successful downloads. Every hit requires a matching account, chat, message, plaintext SHA-256 and declared length. Missing or damaged files fall back to WhatsApp. Files without recorded hints or hashes must be downloaded again. Keep adequate disk space for staging, persistent files and history growth.
 
 Protocol checks for these workflows used the pinned `GetUserInfo`, `SendAppState`, `ContactAction`, `ReqCreateGroup`, `GetJoinedGroups`, `GetGroupInfo`, `BuildHistorySyncRequest`, `SourceWebMsg` and waE2E reply message types. Test actual recipient behavior before relying on business-specific interactive responses.
+
+See the [connector handoff](../tools/MUSE.md) for binary transfers and a shadow watcher. The watcher needs an adapter to the existing authenticated connector.
+
+The pinned WhatsApp sources include `call.go`, `events.AppState`, `CallLogRecord`, `GetCallLogMesssage`, `HistorySync.GetCallLogRecords`, `types/jid.go` and `BuildHistorySyncRequest`. Incoming offers, synced logs and message-based logs can arrive independently. The same peer and call ID allow a synced result to update an offer. Other IDs can produce distinct rows. Missing outcomes remain unknown. Full history batches and on-demand batches are processed when supplied.
 
 ## Following archive changes
 
@@ -135,7 +139,7 @@ Reviewed the [CLI commands at 60ba4e5](https://github.com/openclaw/wacli/tree/60
 | wacli family | Available in MCP | Gaps or differences |
 | --- | --- | --- |
 | accounts, auth, sync, doctor, store | Device selection, status, pairing, logout, reconnect and server-managed sync | CLI store maintenance, diagnostics, cleanup and sync health reports have no direct equivalents |
-| calls, chats | Incoming logs, list, read state, archive, pin and mute | Compare call coverage and chat detail. Local bulk cleanup differs from chat deletion |
+| calls, chats | Incoming offers and synced logs, list, read state, archive, pin and mute | Compare call coverage and chat detail. Local bulk cleanup differs from chat deletion |
 | contacts, labels | Search, check, detailed contacts, local aliases, tags and observed WhatsApp Lists | Account contact writes and ranked resolution are supported. OS address-book imports and dynamic List membership are separate |
 | history | Page preview, coverage, interval scan, explicit anchor and multi-chat requests | Automatic repair runs on request. Phone history availability determines coverage |
 | media | Single downloads, automatic phone retry for expired media, binary transfer and chunks | Page-based automatic backfill and verified offline cache reuse require stored media metadata |
