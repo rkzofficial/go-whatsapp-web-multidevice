@@ -8,6 +8,11 @@ Use `whatsapp_chat` with the paired device ID. The following read actions requir
 
 | Action | Usage |
 | --- | --- |
+| `export_archive` | Omit `chat_jid` to page chronologically through all chats on the selected account. Rows include chat JIDs. Load individual messages for reaction details. |
+| `message_edits` | Supply `chat_jid` and `message_id` to page through previously stored revisions, oldest first. |
+| `message_checkpoint`, `message_changes` | Save the current position, read subsequent changes or wait for a new one. See below. |
+| `lists`, `list_members` | Page through WhatsApp Lists, then pass the exact `label_id` to see explicit chat and message associations. These are partial observations from sync. Dynamic filters and events consumed before migration may be missing. |
+| `list_polls`, `poll_info` | List stored polls, optionally by `chat_jid`. Supply both `chat_jid` and `message_id` for poll options, observed counts, individual selections and unknown hashes. |
 | `search_messages` | Search all stored chats in one account. Use `starred_only` or `forwarded_only` to search without a text query. |
 | `get_messages`, `export_messages` | Supply `chat_jid`. Export returns chronological JSON pages. Use `limit` (default 25, up to 100) and `offset` to collect the rows. |
 | `message_context` | Supply `chat_jid` and `message_id`. Both `before` and `after` default to five rows. Set both to zero to retrieve just the anchor. |
@@ -36,6 +41,28 @@ Start with a small request and check coverage again afterward. A chat without a 
 ```
 
 The pinned whatsmeow source provides `ParseJID`, `ToNonAD`, `BuildHistorySyncRequest`, `appstate.BuildMute`, `SendAppState`, `events.Star`, `WebMessageInfo.GetStarred`, `ContextInfo.GetIsForwarded` and `ContextInfo.GetForwardingScore`. Test these flows on a paired device before relying on them in Muse.
+
+## Following archive changes
+
+1. Call `whatsapp_chat` with `{"action":"message_checkpoint","device_id":"main"}` before an initial `export_archive`. Save the returned `next_checkpoint` separately for each account.
+2. Call `message_changes` with that value as `since`. Use `since=beginning` for all tracked changes since migration. Set `wait_seconds` to 1–60 for a bounded wait when caught up. Omit it for an immediate read.
+3. Process the page before saving the next checkpoint. While `has_more` is true, read another page. For `upsert`, fetch the current row with `message_context` and both window sizes set to zero. For `delete`, discard the old key. An identity move appears as a delete followed by an upsert.
+
+The journal orders changes by recording sequence so backfilled messages can have older message times. PostgreSQL sequence numbers can skip values. The feed covers message inserts, deletes and changes to text, sender, time, direction, media type, filename, context, star and forwarding flags. It omits standalone reaction, vote and attachment path changes. It retains IDs and times after individual deletions without keeping message text. Monitor storage growth. Purging the last account partition clears the journal and invalidates old stream IDs. After restoring a backup, rebuild the consumer's baseline.
+
+## Other MCP tools
+
+| Tool | Action and arguments | OAuth scope |
+| --- | --- | --- |
+| `whatsapp_message` | `download_media_batch` with one `phone` and 1–25 unique `message_ids` from `get_messages` with `media_only=true`. Processes files sequentially and returns per-item saved paths or failures. Retry failed IDs separately. | `whatsapp:read` and authenticated media access |
+| `whatsapp_group` | `community_groups` with the parent `community_id` | `whatsapp:read` |
+| `whatsapp_group` | `community_link` with the parent `community_id` and distinct child `group_id`, both full group JIDs | `whatsapp:manage` |
+| `whatsapp_group` | `community_unlink` with the same two JIDs | `whatsapp:delete` |
+| `whatsapp_user` | `set_avatar` with `content_base64` and optional `filename`, using the existing image validation and JPEG conversion | `whatsapp:manage` |
+
+Poll results reflect successfully decrypted votes observed for known polls and acknowledged local votes. A withdrawal hides that voter and preserves the timestamp to prevent stale replay. Missing secrets, unmapped identities or votes predating local storage can leave incomplete results. The MCP read scope exposes voters and edit history. Review grants before switching builds.
+
+Protocol checks against whatsmeow revision `6986d8707c02` included `group.go` (`GetSubGroups`, `LinkGroup`, `UnlinkGroup`, `SetGroupPhoto`), `appstate.go` and `types/events/appstate.go` (`LabelEdit`, `LabelAssociationChat`, `LabelAssociationMessage`), and `msgsecret.go` (`HashPollOptions`, `DecryptPollVote`, `BuildPollVote`). Tests use synthetic stores and fake transports.
 
 ## Search example
 
@@ -85,20 +112,20 @@ Reviewed the [CLI commands at 60ba4e5](https://github.com/openclaw/wacli/tree/60
 | --- | --- | --- |
 | accounts, auth, sync, doctor, store | Device selection, status, pairing, logout, reconnect and server-managed sync | CLI store maintenance, diagnostics, cleanup and sync health reports have no direct equivalents |
 | calls, chats | Incoming logs, list, read state, archive, pin and mute | Compare call coverage and chat detail. Local bulk cleanup differs from chat deletion |
-| contacts, labels | Search, check, detailed contacts, local aliases and tags | Phone contact save, OS imports, interactive recipient resolution and observed WhatsApp Lists |
+| contacts, labels | Search, check, detailed contacts, local aliases, tags and observed WhatsApp Lists | Phone contact save, OS imports, interactive recipient resolution and dynamic List membership |
 | history | Page preview, coverage, interval scan, explicit anchor and multi-chat requests | No automatic gap repair or fallback to alternate identities and later anchors after a timeout |
-| media | Single downloads, automatic phone retry for expired media, binary transfer and chunks | Bulk retry and backfill, offline hash-verified cache reuse |
-| messages | Search, context, flags, per-chat export, edit, delete, revoke, forward and reactions | Wait, change checkpoints, edit history, local-only purge and multi-chat export. Old star and forwarding flags may be unknown |
-| send, poll, polls | Text, files, voice, stickers, contacts, location, polls, votes, reactions, status and replies | Poll listing and detail, interactive response selection, status archive and format checks. Status colors support RGB and ARGB via `ExtendedTextMessage.BackgroundArgb` and `TextArgb`. Fonts use names from `ExtendedTextMessage_FontType` |
-| groups, channels | Group settings, participants, invitations, join approvals, photos, channel info, membership and posts | Community linking and enumeration, pruning and exact channel join behavior need further work |
-| presence, profile | Typing, paused, subscription, avatar lookup and removal, name, About and business info | Profile photo upload and exact readback of personal profile fields |
+| media | Single downloads, automatic phone retry for expired media, binary transfer and chunks | Explicit batch recovery is available. Automatic missing-file selection and offline hash-verified cache reuse remain open |
+| messages | Search, context, flags, per-chat and account export, edits, history, delete, revoke, forward, reactions and checkpoint polling | Chat-filtered waiting and local-only purge remain open. Old star and forwarding flags may be unknown |
+| send, poll, polls | Text, files, voice, stickers, contacts, location, polls, votes, reactions, status and replies | Poll listing and partial results are available. Check interactive response selection, the status archive and supported formats. Status colors support RGB and ARGB via `ExtendedTextMessage.BackgroundArgb` and `TextArgb`. Fonts use names from `ExtendedTextMessage_FontType` |
+| groups, channels | Group settings, participants, invitations, join approvals, photos, channel info, membership and posts | Community listing, linking and unlinking are available. Check pruning, community creation and exact channel join behavior |
+| presence, profile | Typing, paused, subscription, avatar lookup, upload and removal, name, About and business info | Check exact readback of personal profile fields |
 | help, docs, version, completion | MCP tool discovery and server metadata | Shell-specific commands stay with the CLI |
 
 ## Before switching Muse
 
 1. Compare representative chats against the old archive. Check for missing history, status formats and expired media. Test OAuth grants, refresh, reconnection and MCP discovery on a separate store.
 2. Verify large transfers in Muse in both directions. Confirm the agent can handle expiring transfer tickets privately. Check hashes and disk usage. Confirm outgoing actions with the user before sending.
-3. Build a pinned image. Stop the service and back up the paired store and configuration before upgrading. The fork migrates SQLite through version 66 and PostgreSQL through version 3. Only one process may use the paired store at a time.
+3. Build a pinned image. Stop the service and back up the paired store and configuration before upgrading. The fork migrates SQLite through version 69 and PostgreSQL through version 6. Only one process may use the paired store at a time.
 4. To remove the optional index, start the FTS5-capable fork with the setting disabled. For a full rollback restore the original image and matching pre-upgrade snapshot together.
 
 ## Local checks
