@@ -3,6 +3,7 @@ package validations
 import (
 	"context"
 	"regexp"
+	"strings"
 
 	domainChat "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/chat"
 	pkgError "github.com/aldinokemal/go-whatsapp-web-multidevice/pkg/error"
@@ -23,8 +24,12 @@ func ValidateListChats(ctx context.Context, request *domainChat.ListChatsRequest
 }
 
 func ValidateGetChatMessages(ctx context.Context, request *domainChat.GetChatMessagesRequest) error {
+	if request.AcrossChats {
+		request.Search = strings.TrimSpace(request.Search)
+	}
 	err := validation.ValidateStructWithContext(ctx, request,
-		validation.Field(&request.ChatJID, validation.Required),
+		validation.Field(&request.ChatJID, validation.When(request.AcrossChats, validation.Empty).Else(validation.Required)),
+		validation.Field(&request.Search, validation.When(request.AcrossChats, validation.Required, validation.Length(1, 512))),
 		listLimit(&request.Limit),
 		validation.Field(&request.Offset, validation.Min(0)),
 	)

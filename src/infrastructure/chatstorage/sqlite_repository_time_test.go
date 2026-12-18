@@ -388,3 +388,31 @@ func TestLegacySQLiteMessageActivity(t *testing.T) {
 		require.True(t, when.Equal(stamp), stamp)
 	}
 }
+
+func TestSearchAcrossChats(t *testing.T) {
+	repo := newTestSQLiteRepository(t)
+	now := time.Now().UTC()
+	for _, row := range [][3]string{{"a", "one", "50%_off"}, {"a", "two", "50%_OFF"}, {"b", "two", "50%_off"}, {"a", "three", "50XXoff"}} {
+		require.NoError(t, repo.StoreChat(&domainChatStorage.Chat{DeviceID: row[0], JID: row[1], Name: row[1], LastMessageTime: now}))
+		require.NoError(t, repo.StoreMessage(&domainChatStorage.Message{DeviceID: row[0], ChatJID: row[1], ID: "duplicate", Sender: row[1], Content: row[2], Timestamp: now}))
+	}
+	f := &domainChatStorage.MessageFilter{AcrossChats: true, DeviceID: "a", Search: "50%_off", Limit: 1}
+	n, err := repo.GetFilteredMessageCount(f)
+	require.NoError(t, err)
+	require.EqualValues(t, 2, n)
+	for i, want := range []string{"two", "one"} {
+		f.Offset = i
+		rows, err := repo.GetMessages(f)
+		require.NoError(t, err)
+		require.Len(t, rows, 1)
+		require.Equal(t, want, rows[0].ChatJID)
+		require.Equal(t, "a", rows[0].DeviceID)
+	}
+	f.Search = " "
+	_, err = repo.GetMessages(f)
+	require.Error(t, err)
+	f.Search = "off"
+	f.DeviceID = ""
+	_, err = repo.GetFilteredMessageCount(f)
+	require.Error(t, err)
+}

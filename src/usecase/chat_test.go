@@ -970,3 +970,21 @@ func TestDeleteChatWaitsForWhatsAppAndUsesBothAliases(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, latest)
 }
+
+func TestArchiveSearchRequiresExplicitScopeAndText(t *testing.T) {
+	jid := types.NewJID("12025550199", types.DefaultUserServer)
+	client := &whatsmeow.Client{Store: &store.Device{ID: &jid}}
+	ctx := whatsapp.ContextWithDevice(context.Background(), whatsapp.NewDeviceInstance("main", client, nil))
+	svc := NewChatService(&chatUsecaseRepoStub{deviceMessageCounts: map[string]int64{jid.String() + "\x00": 2}})
+	req := domainChat.GetChatMessagesRequest{AcrossChats: true, Search: "invoice"}
+	resp, err := svc.GetChatMessages(ctx, req)
+	require.NoError(t, err)
+	require.Equal(t, 2, resp.Pagination.Total)
+	require.Equal(t, 25, resp.Pagination.Limit)
+	_, err = svc.GetChatMessages(context.Background(), req)
+	require.Error(t, err)
+	for _, bad := range []domainChat.GetChatMessagesRequest{{Search: "invoice"}, {AcrossChats: true, Search: "   "}, {AcrossChats: true, Search: "invoice", ChatJID: "one"}, {AcrossChats: true, Search: "invoice", Limit: 101}} {
+		_, err = svc.GetChatMessages(ctx, bad)
+		require.Error(t, err)
+	}
+}

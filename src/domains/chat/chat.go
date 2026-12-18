@@ -18,14 +18,15 @@ type ListChatsResponse struct {
 }
 
 type GetChatMessagesRequest struct {
-	ChatJID   string  `json:"chat_jid" uri:"chat_jid"`
-	Limit     int     `json:"limit" query:"limit"`
-	Offset    int     `json:"offset" query:"offset"`
-	StartTime *string `json:"start_time" query:"start_time"`
-	EndTime   *string `json:"end_time" query:"end_time"`
-	MediaOnly bool    `json:"media_only" query:"media_only"`
-	IsFromMe  *bool   `json:"is_from_me" query:"is_from_me"`
-	Search    string  `json:"search" query:"search"`
+	AcrossChats bool    `json:"-" query:"-" form:"-"`
+	ChatJID     string  `json:"chat_jid" uri:"chat_jid"`
+	Limit       int     `json:"limit" query:"limit"`
+	Offset      int     `json:"offset" query:"offset"`
+	StartTime   *string `json:"start_time" query:"start_time"`
+	EndTime     *string `json:"end_time" query:"end_time"`
+	MediaOnly   bool    `json:"media_only" query:"media_only"`
+	IsFromMe    *bool   `json:"is_from_me" query:"is_from_me"`
+	Search      string  `json:"search" query:"search"`
 }
 
 type GetChatMessagesResponse struct {

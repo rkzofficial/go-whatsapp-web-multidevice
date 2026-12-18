@@ -31,7 +31,7 @@ func InitMcpChat(chatService domainChat.IChatUsecase, userService contactLister,
 
 func (h *ChatHandler) AddChatTools(mcpServer *server.MCPServer) {
 	tool := mcpg.NewTool("whatsapp_chat",
-		mcpg.WithDescription("Query and manage WhatsApp chats and contacts: list_chats, list_contacts, get_messages (chat history with filters), archive/unarchive, delete (remove this account’s chat and local history), pin/unpin, read (mark the chat as read or unread, without read receipts), set_disappearing (disappearing-message timer), or request_history (ask the phone to sync older messages of a chat)."),
+		mcpg.WithDescription("Query and manage WhatsApp chats and contacts: list_chats, list_contacts, get_messages (chat history with filters), search_messages (find text across all stored chats on one device), archive/unarchive, delete (remove this account’s chat and local history), pin/unpin, read (mark the chat as read or unread, without read receipts), set_disappearing (disappearing-message timer), or request_history (ask the phone to sync older messages of a chat)."),
 		mcpg.WithTitleAnnotation("Chat Management"),
 		mcpg.WithReadOnlyHintAnnotation(false),
 		mcpg.WithDestructiveHintAnnotation(true),
@@ -80,7 +80,12 @@ func (h *ChatHandler) handleChat(ctx context.Context, request mcpg.CallToolReque
 			return mcpg.NewToolResultError(err.Error()), nil
 		}
 		return mcpg.NewToolResultStructuredOnly(resp), nil
-	case "get_messages":
+	case "get_messages", "search_messages":
+		if action == "search_messages" {
+			if _, set := request.GetArguments()["chat_jid"]; set {
+				return mcpg.NewToolResultError("omit chat_jid for search_messages"), nil
+			}
+		}
 		var startTimePtr, endTimePtr *string
 		if v := strings.TrimSpace(request.GetString("start_time", "")); v != "" {
 			startTimePtr = &v
@@ -96,18 +101,22 @@ func (h *ChatHandler) handleChat(ctx context.Context, request mcpg.CallToolReque
 			}
 		}
 		req := domainChat.GetChatMessagesRequest{
-			ChatJID:   chatJID,
-			Limit:     request.GetInt("limit", 0),
-			Offset:    request.GetInt("offset", 0),
-			StartTime: startTimePtr,
-			EndTime:   endTimePtr,
-			MediaOnly: request.GetBool("media_only", false),
-			IsFromMe:  isFromMePtr,
-			Search:    request.GetString("search", ""),
+			AcrossChats: action == "search_messages",
+			ChatJID:     chatJID,
+			Limit:       request.GetInt("limit", 0),
+			Offset:      request.GetInt("offset", 0),
+			StartTime:   startTimePtr,
+			EndTime:     endTimePtr,
+			MediaOnly:   request.GetBool("media_only", false),
+			IsFromMe:    isFromMePtr,
+			Search:      request.GetString("search", ""),
 		}
 		resp, err := h.chatService.GetChatMessages(ctx, req)
 		if err != nil {
 			return mcpg.NewToolResultError(err.Error()), nil
+		}
+		if req.AcrossChats {
+			return mcpg.NewToolResultStructuredOnly(map[string]any{"data": resp.Data, "pagination": resp.Pagination}), nil
 		}
 		return mcpg.NewToolResultStructuredOnly(resp), nil
 	case "delete":

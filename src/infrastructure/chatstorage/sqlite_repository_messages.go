@@ -282,9 +282,24 @@ func (r *SQLRepository) filteredMessagesQuery(filter *domainChatStorage.MessageF
 	if !count {
 		projection = r.messageProjection()
 	}
-	parts := []sqlTemplate{"SELECT ", projection, " FROM messages WHERE device_id = ? AND chat_jid = ?"}
-	args := []any{filter.DeviceID, filter.ChatJID}
-	if filter.Search != "" {
+	parts := []sqlTemplate{"SELECT ", projection, " FROM messages WHERE device_id = ?"}
+	args := []any{filter.DeviceID}
+	if filter.AcrossChats {
+		if filter.ChatJID != "" || strings.TrimSpace(filter.Search) == "" || filter.Limit < 1 || filter.Limit > 100 {
+			return "", nil, fmt.Errorf("invalid cross-chat search")
+		}
+		// Match literal text, including SQL wildcard characters.
+		if r.postgres {
+			parts = append(parts, " AND strpos(lower(content), lower(?)) > 0")
+		} else {
+			parts = append(parts, " AND instr(lower(content), lower(?)) > 0")
+		}
+		args = append(args, filter.Search)
+	} else {
+		parts = append(parts, " AND chat_jid = ?")
+		args = append(args, filter.ChatJID)
+	}
+	if !filter.AcrossChats && filter.Search != "" {
 		if strings.TrimSpace(filter.Search) == "" {
 			parts = append(parts, " AND FALSE")
 			return joinSQL(parts, ""), args, nil
@@ -314,7 +329,7 @@ func (r *SQLRepository) filteredMessagesQuery(filter *domainChatStorage.MessageF
 	}
 
 	if !count {
-		parts = append(parts, " ORDER BY timestamp DESC, id DESC")
+		parts = append(parts, " ORDER BY timestamp DESC, id DESC, chat_jid DESC")
 		if filter.Limit > 0 {
 			filter.Limit = min(filter.Limit, 1000)
 			parts = append(parts, " LIMIT ? OFFSET ?")
@@ -357,6 +372,10 @@ func (r *SQLRepository) GetMessages(filter *domainChatStorage.MessageFilter) ([]
 		return nil, err
 	}
 
+	// Search results omit reactions. The per-chat loader keys them by message ID.
+	if filter.AcrossChats {
+		return messages, nil
+	}
 	if err := r.loadMessageReactions(filter.DeviceID, filter.ChatJID, messages); err != nil {
 		return nil, err
 	}

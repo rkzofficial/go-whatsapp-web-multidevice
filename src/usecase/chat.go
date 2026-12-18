@@ -140,41 +140,45 @@ func (service serviceChat) GetChatMessages(ctx context.Context, request domainCh
 	client := whatsapp.ClientFromContext(ctx)
 	chatDisplayNameResolver := whatsapp.NewChatDisplayNameResolver(ctx, client)
 
-	chat, err := service.chatStorageRepo.GetChatByDevice(deviceID, request.ChatJID)
-	if err != nil {
-		logrus.WithError(err).WithField("chat_jid", request.ChatJID).Error("Failed to get chat info")
-		return response, err
-	}
-	if chat == nil {
-		// The chat row has not been persisted for this device yet — e.g. a
-		// conversation that has only just started, or messages received
-		// before the chat record was upserted. Returning an error here makes
-		// the endpoint respond with HTTP 500 for what is really an empty
-		// chat, so callers that poll a not-yet-stored conversation get a
-		// hard failure instead of an empty list. Treat it as "no messages
-		// yet" and return a valid empty response instead.
-		response.Data = make([]domainChat.MessageInfo, 0)
-		response.Pagination = pagination.Metadata{
-			Limit:  request.Limit,
-			Offset: request.Offset,
-			Total:  0,
+	var chat *domainChatStorage.Chat
+	if !request.AcrossChats {
+		chat, err = service.chatStorageRepo.GetChatByDevice(deviceID, request.ChatJID)
+		if err != nil {
+			logrus.WithError(err).WithField("chat_jid", request.ChatJID).Error("Failed to get chat info")
+			return response, err
 		}
-		response.ChatInfo = domainChat.ChatInfo{
-			JID:  request.ChatJID,
-			Name: chatDisplayNameResolver.Resolve(ctx, request.ChatJID, ""),
+		if chat == nil {
+			// The chat row has not been persisted for this device yet — e.g. a
+			// conversation that has only just started, or messages received
+			// before the chat record was upserted. Returning an error here makes
+			// the endpoint respond with HTTP 500 for what is really an empty
+			// chat, so callers that poll a not-yet-stored conversation get a
+			// hard failure instead of an empty list. Treat it as "no messages
+			// yet" and return a valid empty response instead.
+			response.Data = make([]domainChat.MessageInfo, 0)
+			response.Pagination = pagination.Metadata{
+				Limit:  request.Limit,
+				Offset: request.Offset,
+				Total:  0,
+			}
+			response.ChatInfo = domainChat.ChatInfo{
+				JID:  request.ChatJID,
+				Name: chatDisplayNameResolver.Resolve(ctx, request.ChatJID, ""),
+			}
+			return response, nil
 		}
-		return response, nil
-	}
 
+	}
 	// Create message filter from request
 	filter := &domainChatStorage.MessageFilter{
-		DeviceID:  deviceID,
-		Search:    request.Search,
-		ChatJID:   request.ChatJID,
-		Limit:     request.Limit,
-		Offset:    request.Offset,
-		MediaOnly: request.MediaOnly,
-		IsFromMe:  request.IsFromMe,
+		AcrossChats: request.AcrossChats,
+		DeviceID:    deviceID,
+		Search:      request.Search,
+		ChatJID:     request.ChatJID,
+		Limit:       request.Limit,
+		Offset:      request.Offset,
+		MediaOnly:   request.MediaOnly,
+		IsFromMe:    request.IsFromMe,
 	}
 
 	// Parse time filters if provided
@@ -250,15 +254,16 @@ func (service serviceChat) GetChatMessages(ctx context.Context, request domainCh
 		messageInfos = append(messageInfos, messageInfo)
 	}
 
-	// Create chat info for response
-	chatInfo := domainChat.ChatInfo{
-		JID:                 chat.JID,
-		Name:                chatDisplayNameResolver.Resolve(ctx, chat.JID, chat.Name),
-		LastMessageTime:     formatTimestamp(chat.LastMessageTime),
-		EphemeralExpiration: chat.EphemeralExpiration,
-		CreatedAt:           formatTimestamp(chat.CreatedAt),
-		UpdatedAt:           formatTimestamp(chat.UpdatedAt),
-		Archived:            chat.Archived,
+	if chat != nil {
+		response.ChatInfo = domainChat.ChatInfo{
+			JID:                 chat.JID,
+			Name:                chatDisplayNameResolver.Resolve(ctx, chat.JID, chat.Name),
+			LastMessageTime:     formatTimestamp(chat.LastMessageTime),
+			EphemeralExpiration: chat.EphemeralExpiration,
+			CreatedAt:           formatTimestamp(chat.CreatedAt),
+			UpdatedAt:           formatTimestamp(chat.UpdatedAt),
+			Archived:            chat.Archived,
+		}
 	}
 
 	response.Pagination = pagination.Metadata{
@@ -268,7 +273,6 @@ func (service serviceChat) GetChatMessages(ctx context.Context, request domainCh
 	}
 
 	response.Data = messageInfos
-	response.ChatInfo = chatInfo
 
 	logrus.WithFields(logrus.Fields{
 		"chat_jid":       request.ChatJID,

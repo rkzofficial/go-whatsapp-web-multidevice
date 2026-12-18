@@ -275,3 +275,18 @@ func TestHandleChatDispatch(t *testing.T) {
 		assert.Equal(t, "628123@s.whatsapp.net", cs.pinned.ChatJID)
 	})
 }
+
+func TestChatSearchMessages(t *testing.T) {
+	cs := &stubChatService{}
+	h := InitMcpChat(cs, &stubUserService{}, &stubResolver{})
+	res, err := h.handleChat(deviceCtx(), callReq(map[string]any{"action": "search_messages", "search": "invoice", "media_only": true}))
+	require.NoError(t, err)
+	require.NotNil(t, cs.fetched)
+	require.True(t, cs.fetched.AcrossChats)
+	require.True(t, cs.fetched.MediaOnly)
+	require.Equal(t, "invoice", cs.fetched.Search)
+	require.NotContains(t, res.StructuredContent, "chat_info")
+	res, err = h.handleChat(deviceCtx(), callReq(map[string]any{"action": "search_messages", "search": "invoice", "chat_jid": "one"}))
+	require.NoError(t, err)
+	require.True(t, res.IsError)
+}

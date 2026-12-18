@@ -224,15 +224,16 @@ type DeviceWebhookConfig struct {
 
 // MessageFilter represents query filters for messages
 type MessageFilter struct {
-	Search    string
-	DeviceID  string
-	ChatJID   string
-	Limit     int
-	Offset    int
-	StartTime *time.Time
-	EndTime   *time.Time
-	MediaOnly bool
-	IsFromMe  *bool
+	AcrossChats bool
+	Search      string
+	DeviceID    string
+	ChatJID     string
+	Limit       int
+	Offset      int
+	StartTime   *time.Time
+	EndTime     *time.Time
+	MediaOnly   bool
+	IsFromMe    *bool
 }
 
 // CallRecordFilter represents query filters for stored call records
