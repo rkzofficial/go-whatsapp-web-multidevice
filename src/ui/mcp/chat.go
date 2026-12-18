@@ -33,7 +33,7 @@ func InitMcpChat(chatService domainChat.IChatUsecase, userService contactLister,
 
 func (h *ChatHandler) AddChatTools(mcpServer *server.MCPServer) {
 	tool := mcpg.NewTool("whatsapp_chat",
-		mcpg.WithDescription("Query and manage WhatsApp chats and contacts: list_chats, list_contacts, get_messages (chat history with filters), search_messages (find text across all stored chats on one device), message_context (surrounding messages), export_messages (oldest first), history_coverage (stored date range), list_calls, mute/unmute, archive/unarchive, delete (remove this account’s chat and local history), pin/unpin, read (mark the chat as read or unread, without read receipts), set_disappearing (disappearing-message timer), backfill_history (request older batches for multiple chats), or request_history (ask the phone to sync older messages of a chat)."),
+		mcpg.WithDescription("Query and manage WhatsApp chats and contacts: list_chats, list_contacts, contact_labels (find local aliases and tags), set_alias/remove_alias/add_tag/remove_tag (local to this account), get_messages (chat history with filters), search_messages (find text across all stored chats on one device), message_context (surrounding messages), export_messages (oldest first), history_coverage (stored date range), list_calls, mute/unmute, archive/unarchive, delete (remove this account’s chat and local history), pin/unpin, read (mark the chat as read or unread, without read receipts), set_disappearing (disappearing-message timer), backfill_history (request older batches for multiple chats), or request_history (ask the phone to sync older messages of a chat)."),
 		mcpg.WithTitleAnnotation("Chat Management"),
 		mcpg.WithReadOnlyHintAnnotation(false),
 		mcpg.WithDestructiveHintAnnotation(true),
@@ -100,6 +100,22 @@ func (h *ChatHandler) handleChat(ctx context.Context, request mcpg.CallToolReque
 			return mcpg.NewToolResultError(err.Error()), nil
 		}
 		return mcpg.NewToolResultStructuredOnly(map[string]any{"chat_jid": chatJID, "muted": action == "mute", "mute_seconds": seconds}), nil
+	case "contact_labels":
+		resp, err := h.chatService.ContactLabels(ctx, domainChat.LabelQuery{JID: chatJID, Search: request.GetString("search", ""), Limit: request.GetInt("limit", 25), Offset: request.GetInt("offset", 0)})
+		if err != nil {
+			return mcpg.NewToolResultError(err.Error()), nil
+		}
+		return mcpg.NewToolResultStructuredOnly(resp), nil
+	case "set_alias", "remove_alias", "add_tag", "remove_tag":
+		kind := "alias"
+		if strings.HasSuffix(action, "_tag") {
+			kind = "tag"
+		}
+		req := domainChat.LabelRequest{ContactLabel: domainChat.ContactLabel{JID: chatJID, Kind: kind, Value: request.GetString("label", "")}, Remove: strings.HasPrefix(action, "remove_")}
+		if err := h.chatService.ChangeContactLabel(ctx, req); err != nil {
+			return mcpg.NewToolResultError(err.Error()), nil
+		}
+		return mcpg.NewToolResultText("Local contact labels updated"), nil
 	case "list_contacts":
 		if query := strings.ToLower(strings.TrimSpace(request.GetString("search", ""))); query != "" {
 			limit, offset := request.GetInt("limit", 25), request.GetInt("offset", 0)

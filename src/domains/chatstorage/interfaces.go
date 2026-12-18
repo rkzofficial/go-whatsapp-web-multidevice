@@ -2,6 +2,7 @@ package chatstorage
 
 import (
 	"context"
+	"github.com/aldinokemal/go-whatsapp-web-multidevice/domains/chat"
 	"time"
 
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/domains/pagination"
@@ -84,7 +85,13 @@ type StarStore interface {
 	SetMessageStar(ctx context.Context, deviceID, chatJID, messageID string, starred bool, at time.Time) error
 }
 
+type ContactLabelStore interface {
+	ChangeContactLabel(ctx context.Context, account string, req chat.LabelRequest) error
+	ContactLabels(account, jid string) ([]chat.ContactLabel, error)
+}
+
 type IChatStorageRepository interface {
+	ContactLabelStore
 	StarStore
 	BlastRepository
 	ScheduledSendRepository

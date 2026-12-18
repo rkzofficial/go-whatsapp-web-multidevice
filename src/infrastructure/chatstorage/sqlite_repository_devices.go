@@ -84,6 +84,7 @@ func (r *SQLRepository) PurgeDeviceData(deviceID string, partitions ...string) e
 			"DELETE FROM chatwoot_message_links WHERE device_id = ?",
 			"DELETE FROM chatwoot_forward_queue WHERE device_id = ?",
 			"DELETE FROM poll_definitions WHERE device_id = ?",
+			"DELETE FROM muse_contact_labels WHERE device_id = ?",
 			"DELETE FROM messages WHERE device_id = ?",
 			"DELETE FROM chats WHERE device_id = ?",
 		} {

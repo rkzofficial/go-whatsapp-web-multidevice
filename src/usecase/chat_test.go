@@ -450,6 +450,7 @@ func TestGetChatMessagesExposesReferralMetadata(t *testing.T) {
 }
 
 type chatUsecaseRepoStub struct {
+	domainChatStorage.ContactLabelStore
 	chat                  *domainChatStorage.Chat
 	chats                 []*domainChatStorage.Chat
 	messages              []*domainChatStorage.Message

@@ -251,3 +251,37 @@ func TestMuseArchive(t *testing.T) {
 	callsOnly := call("sales", `{"action":"history_coverage","chat_jid":"12025550001"}`, false)
 	require.Equal(t, false, callsOnly["has_anchor"])
 }
+
+func TestMuseContactLabels(t *testing.T) {
+	app := newPaginationTestApp(t)
+	t.Cleanup(func() { require.NoError(t, app.Shutdown()) })
+	call := func(device, action, label string) map[string]any {
+		t.Helper()
+		args := map[string]string{"action": action, "chat_jid": pageTestJID(0)}
+		if action == "contact_labels" {
+			args["search"] = label
+		} else if label != "" {
+			args["label"] = label
+		}
+		raw, err := json.Marshal(args)
+		require.NoError(t, err)
+		_, res := mcpRPCOnDevice(t, app, fmt.Sprintf(`{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"whatsapp_chat","arguments":%s}}`, raw), false, device)
+		require.Contains(t, res, "result")
+		r := res["result"].(map[string]any)
+		require.NotEqual(t, true, r["isError"], "%v", r)
+		if action == "contact_labels" {
+			return r["structuredContent"].(map[string]any)
+		}
+		return nil
+	}
+	call("office", "set_alias", "Kit")
+	call("office", "set_alias", "Kira")
+	call("office", "add_tag", "Vendors")
+	call("office", "add_tag", "vendors")
+	checkListPage(t, call("office", "contact_labels", ""), "value", []string{"Kira", "vendors"}, 25, 0, 2)
+	checkListPage(t, call("office", "contact_labels", "KIR"), "value", []string{"Kira"}, 25, 0, 1)
+	checkListPage(t, call("sales", "contact_labels", ""), "value", nil, 25, 0, 0)
+	call("office", "remove_alias", "")
+	call("office", "remove_tag", "VENDORS")
+	checkListPage(t, call("office", "contact_labels", ""), "value", nil, 25, 0, 0)
+}

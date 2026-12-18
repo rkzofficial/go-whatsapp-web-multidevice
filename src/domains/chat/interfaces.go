@@ -2,10 +2,13 @@ package chat
 
 import (
 	"context"
+	"github.com/aldinokemal/go-whatsapp-web-multidevice/domains/pagination"
 )
 
 // IChatUsecase defines the interface for chat-related operations
 type IChatUsecase interface {
+	ChangeContactLabel(context.Context, LabelRequest) error
+	ContactLabels(context.Context, LabelQuery) (pagination.Page[ContactLabel], error)
 	BackfillHistory(context.Context, BackfillRequest) ([]BackfillResult, error)
 	HistoryCoverage(ctx context.Context, chatJID string) (HistoryCoverageResponse, error)
 	MuteChat(ctx context.Context, request MuteChatRequest) error

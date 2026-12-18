@@ -126,12 +126,13 @@ const chatSchema = `{
   "type": "object",
   "required": ["action"],
   "properties": {
-    "action": {"type": "string", "enum": ["list_chats","list_contacts","get_messages","search_messages","message_context","export_messages","history_coverage","list_calls","mute","unmute","delete","archive","pin","read","set_disappearing","request_history","backfill_history"], "description": "Chat/contact query or chat setting. request_history asks the phone for older messages, anchored at the oldest stored message; they arrive asynchronously via history sync"},
+    "action": {"type": "string", "enum": ["list_chats","list_contacts","contact_labels","set_alias","remove_alias","add_tag","remove_tag","get_messages","search_messages","message_context","export_messages","history_coverage","list_calls","mute","unmute","delete","archive","pin","read","set_disappearing","request_history","backfill_history"], "description": "Chat/contact query or chat setting. request_history asks the phone for older messages, anchored at the oldest stored message; they arrive asynchronously via history sync"},
     "device_id": {"type": "string", "description": "Act as this device instead of the connection default"},
     "chat_jid": {"type": "string", "description": "Required for message_context, export_messages, history_coverage, mute, unmute. Optional for list_calls. get_messages/delete/archive/pin/read/set_disappearing/request_history: chat JID (e.g. 628@s.whatsapp.net or group@g.us)"},
     "limit": {"type": "integer", "minimum": 0, "maximum": 100, "description": "list_chats/get_messages: rows per page, 1-100 (default 25). list_contacts: rows per page; omit or 0 returns all contacts"},
     "offset": {"type": "integer", "minimum": 0, "default": 0, "description": "list_chats/list_contacts/get_messages: rows to skip"},
     "search": {"type": "string", "description": "list_contacts: match name or JID before pagination. list_chats: filter by chat name; get_messages: filter text in a chat. search_messages: literal substring (optional with starred_only or forwarded_only) across chats, omit chat_jid. Supports the same time, direction, media and pagination filters"},
+    "label":{"type":"string","minLength":1,"maxLength":128,"description":"set_alias, add_tag, remove_tag: local alias or tag for chat_jid. contact_labels supports optional search and chat_jid filters."},
     "starred_only":{"type":"boolean","description":"Only messages known to be starred. Older rows may have no star information."},
     "forwarded_only":{"type":"boolean","description":"Only messages with a recorded forwarding flag or score."},
     "sender_jid":{"type":"string","minLength":1,"description":"Exact stored sender JID for get_messages, search_messages or export_messages."},
@@ -155,7 +156,8 @@ const chatSchema = `{
     "count": {"type": "integer", "minimum": 1, "maximum": 500, "description": "request_history: how many older messages to request (default 50)"}
   },
   "allOf": [
-    {"if": {"properties": {"action": {"enum": ["get_messages","export_messages","history_coverage","unmute","delete"]}}}, "then": {"required": ["chat_jid"]}},
+    {"if": {"properties": {"action": {"enum": ["get_messages","export_messages","history_coverage","unmute","remove_alias","delete"]}}}, "then": {"required": ["chat_jid"]}},
+    {"if":{"properties":{"action":{"enum":["set_alias","add_tag","remove_tag"]}}},"then":{"required":["chat_jid","label"]}},
     {"if":{"properties":{"action":{"const":"message_context"}}},"then":{"required":["chat_jid","message_id"]}},
     {"if":{"properties":{"action":{"const":"mute"}}},"then":{"required":["chat_jid","mute_seconds"]}},
     {"if":{"properties":{"action":{"const":"search_messages"}}},"then":{"anyOf":[{"required":["search"]},{"required":["starred_only"],"properties":{"starred_only":{"const":true}}},{"required":["forwarded_only"],"properties":{"forwarded_only":{"const":true}}}],"not":{"required":["chat_jid"]},"properties":{"search":{"minLength":1,"maxLength":512}}}},

@@ -27,6 +27,7 @@ type chatLookup interface {
 }
 
 type chatStore interface {
+	domainChatStorage.ContactLabelStore
 	chatLookup
 	StoreChat(*domainChatStorage.Chat) error
 	GetPrivateChatNames(deviceID string) (map[string]string, error)

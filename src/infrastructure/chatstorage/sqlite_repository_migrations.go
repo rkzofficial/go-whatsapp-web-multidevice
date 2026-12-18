@@ -488,5 +488,7 @@ func (r *SQLRepository) getMigrations() []string {
 		updateDeviceCreationTime,
 		// Migration 65: old rows have unknown flags until observed.
 		archiveFlagMigration,
+		// Migration 66: local contact labels are scoped to the paired account.
+		contactLabelMigration,
 	}
 }
