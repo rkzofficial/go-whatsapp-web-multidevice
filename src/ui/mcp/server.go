@@ -16,6 +16,7 @@ import (
 // Deps carries the usecase instances the MCP tools call — the same instances
 // the REST handlers hold, so both surfaces share one whatsmeow session.
 type Deps struct {
+	Transfers  *Transfers
 	Call       domainCall.ICallUsecase
 	App        domainApp.IAppUsecase
 	Send       domainSend.ISendUsecase

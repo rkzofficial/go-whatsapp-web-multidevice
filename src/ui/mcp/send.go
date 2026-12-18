@@ -9,11 +9,13 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/config"
 	domainSend "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/send"
+	"github.com/aldinokemal/go-whatsapp-web-multidevice/infrastructure/whatsapp"
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/pkg/utils"
 	mcpg "github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
@@ -30,7 +32,7 @@ func InitMcpSend(sendService domainSend.ISendUsecase, resolver deviceResolver) *
 
 func (s *SendHandler) AddSendTools(mcpServer *server.MCPServer) {
 	tool := mcpg.NewTool("whatsapp_send",
-		mcpg.WithDescription("Send a WhatsApp message. The `type` field selects what to send: text, image, video, audio, document, sticker, location, contact, poll, link, interactive (experimental native-flow buttons or image carousel, immediate only), forward an existing message, chat_presence (start/stop the typing indicator in a chat), or presence (set this account online/offline; no phone)."),
+		mcpg.WithDescription("Send a WhatsApp message. The `type` field selects what to send: text, image, video, audio, document, prepare_upload (stage a document via binary PUT without sending), sticker, location, contact, poll, link, interactive (experimental native-flow buttons or image carousel, immediate only), forward an existing message, chat_presence (start/stop the typing indicator in a chat), or presence (set this account online/offline; no phone)."),
 		mcpg.WithTitleAnnotation("Send WhatsApp Message"),
 		mcpg.WithReadOnlyHintAnnotation(false),
 		mcpg.WithDestructiveHintAnnotation(false),
@@ -41,7 +43,7 @@ func (s *SendHandler) AddSendTools(mcpServer *server.MCPServer) {
 }
 
 func (s *SendHandler) handleSend(ctx context.Context, request mcpg.CallToolRequest) (*mcpg.CallToolResult, error) {
-	ctx, _, err := resolveDeviceContext(ctx, request, s.resolver)
+	ctx, device, err := resolveDeviceContext(ctx, request, s.resolver)
 	if err != nil {
 		return mcpg.NewToolResultError(err.Error()), nil
 	}
@@ -82,7 +84,33 @@ func (s *SendHandler) handleSend(ctx context.Context, request mcpg.CallToolReque
 	}
 	replyID := request.GetString("reply_message_id", "")
 
+	var staged *os.File
+	var stagedName string
+	token := request.GetString("upload_token", "")
+	if msgType == "prepare_upload" || token != "" {
+		r, _ := ctx.Value(transferContextKey{}).(*Transfers)
+		paired := device.PairedSender()
+		if r == nil || paired == nil || ctx.Value(inlineMediaAuthKey{}) != true || base.IsScheduled() || phone == "" || request.GetString("file_url", "") != "" || request.GetString("content_base64", "") != "" {
+			return mcpg.NewToolResultError("transfer requires authentication, a paired account and an immediate document with one source"), nil
+		}
+		who := owner(ctx, paired, phone)
+		if msgType == "prepare_upload" {
+			return r.prepare(request, who), nil
+		}
+		if msgType != "document" {
+			return mcpg.NewToolResultError("upload_token requires document"), nil
+		}
+		ctx = whatsapp.ContextWithDevice(ctx, paired)
+		staged, stagedName, err = r.claim(token, who)
+		if err != nil {
+			return mcpg.NewToolResultError(err.Error()), nil
+		}
+		defer staged.Close()
+	}
 	mediaURL, upload, cleanup, err := mediaSource(request, msgType)
+	if staged != nil {
+		mediaURL = nil
+	}
 	if err != nil {
 		return mcpg.NewToolResultError(err.Error()), nil
 	}
@@ -145,6 +173,7 @@ func (s *SendHandler) handleSend(ctx context.Context, request mcpg.CallToolReque
 		})
 	case "document":
 		res, err = s.sendService.SendFile(ctx, domainSend.FileRequest{
+			Staged: staged, StagedName: stagedName,
 			StreamURL:      mediaURL != nil && ctx.Value(inlineMediaAuthKey{}) == true,
 			BaseRequest:    base,
 			ReplyMessageID: &replyID,

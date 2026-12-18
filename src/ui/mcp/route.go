@@ -77,6 +77,9 @@ func Register(router fiber.Router, dm *whatsapp.DeviceManager, deps Deps) {
 			}
 			if inlineMediaAuthenticated(ctx) {
 				ctx = context.WithValue(ctx, inlineMediaAuthKey{}, true)
+				if deps.Transfers != nil {
+					ctx = context.WithValue(ctx, transferContextKey{}, deps.Transfers)
+				}
 			}
 			if dm == nil {
 				return ctx

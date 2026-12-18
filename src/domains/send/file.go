@@ -1,9 +1,14 @@
 package send
 
-import "mime/multipart"
+import (
+	"mime/multipart"
+	"os"
+)
 
 type FileRequest struct {
-	StreamURL bool `json:"-" form:"-" query:"-"`
+	Staged     *os.File `json:"-" form:"-" query:"-"`
+	StagedName string   `json:"-" form:"-" query:"-"`
+	StreamURL  bool     `json:"-" form:"-" query:"-"`
 	BaseRequest
 	File           *multipart.FileHeader `json:"file" form:"file"`
 	FileURL        *string               `json:"file_url" form:"file_url"`

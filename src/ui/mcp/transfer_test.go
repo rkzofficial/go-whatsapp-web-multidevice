@@ -1,0 +1,127 @@
+package mcp
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"io"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/aldinokemal/go-whatsapp-web-multidevice/config"
+	message "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/message"
+	send "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/send"
+	"github.com/aldinokemal/go-whatsapp-web-multidevice/infrastructure/whatsapp"
+	"github.com/aldinokemal/go-whatsapp-web-multidevice/validations"
+	"github.com/gofiber/fiber/v3"
+	"github.com/stretchr/testify/require"
+	"go.mau.fi/whatsmeow"
+	"go.mau.fi/whatsmeow/store"
+	"go.mau.fi/whatsmeow/types"
+)
+
+type stagedProbe struct {
+	send.ISendUsecase
+	data []byte
+}
+
+func (p *stagedProbe) SendFile(ctx context.Context, r send.FileRequest) (send.GenericResponse, error) {
+	if err := validations.ValidateSendFile(ctx, r); err != nil {
+		return send.GenericResponse{}, err
+	}
+	stat, err := r.Staged.Stat()
+	if err != nil {
+		return send.GenericResponse{}, err
+	}
+	p.data, err = io.ReadAll(io.NewSectionReader(r.Staged, 0, stat.Size()))
+	return send.GenericResponse{MessageID: "ok"}, err
+}
+func TestTransfer(t *testing.T) {
+	app := fiber.New()
+	r := RegisterTransfers(app, "/mcp/transfer")
+	t.Cleanup(func() { require.NoError(t, app.Shutdown()) })
+	run := func(method, token string, offset int, data []byte, status int) []byte {
+		t.Helper()
+		req := httptest.NewRequest(method, "/mcp/transfer", bytes.NewReader(data))
+		req.Header.Set("X-Transfer-Token", token)
+		req.Header.Set("Upload-Offset", fmt.Sprint(offset))
+		req.Header.Set("Content-Type", "application/octet-stream")
+		res, err := app.Test(req)
+		require.NoError(t, err)
+		defer res.Body.Close()
+		require.Equal(t, status, res.StatusCode)
+		body, err := io.ReadAll(res.Body)
+		require.NoError(t, err)
+		return body
+	}
+	jid := types.NewJID("15550100000", types.DefaultUserServer)
+	d := whatsapp.NewDeviceInstance("main", &whatsmeow.Client{Store: &store.Device{ID: &jid}}, nil)
+	ctx := whatsapp.ContextWithDevice(t.Context(), d)
+	ctx = context.WithValue(ctx, transferContextKey{}, r)
+	probe := &stagedProbe{}
+	h := InitMcpSend(probe, &stubResolver{})
+	payload := bytes.Repeat([]byte("example"), 800000)
+	const phone = "15550100001"
+	args := map[string]any{"type": "prepare_upload", "phone": phone, "filename": "file.pdf", "file_size": len(payload), "sha256": fmt.Sprintf("%x", sha256.Sum256(payload))}
+	denied, err := h.handleSend(ctx, callReq(args))
+	require.NoError(t, err)
+	require.True(t, denied.IsError)
+	ctx = context.WithValue(ctx, inlineMediaAuthKey{}, true)
+	issue := func() string {
+		res, err := h.handleSend(ctx, callReq(args))
+		require.NoError(t, err)
+		require.False(t, res.IsError, resultText(t, res))
+		return res.StructuredContent.(map[string]any)["transfer_token"].(string)
+	}
+	token := issue()
+	sendFile := func(phone string, fail bool) {
+		res, err := h.handleSend(ctx, callReq(map[string]any{"type": "document", "phone": phone, "upload_token": token}))
+		require.NoError(t, err)
+		require.Equal(t, fail, res.IsError, resultText(t, res))
+	}
+	run("GET", token, 0, nil, 404)
+	run("PUT", "", 0, []byte("a"), 404)
+	run("PUT", token, 0, payload[:3000000], 200)
+	run("PUT", token, 0, payload[:1], 409)
+	sendFile(phone, true)
+	run("PUT", token, 3000000, payload[3000000:], 200)
+	sendFile("15550109999", true)
+	_, _, err = r.claim(token, transferOwner{})
+	require.Error(t, err)
+	require.Nil(t, probe.data)
+	sendFile(phone, false)
+	require.Equal(t, payload, probe.data)
+	sendFile(phone, true)
+	token = issue()
+	run("PUT", token, 0, payload[:3000000], 200)
+	run("PUT", token, 3000000, make([]byte, len(payload)-3000000), 422)
+	sendFile(phone, true)
+	token = issue()
+	entry := r.lock(token, true)
+	entry.expires = time.Now().Add(-time.Minute)
+	entry.Unlock()
+	run("PUT", token, 0, []byte("a"), 404)
+	prev := config.PathMedia
+	config.PathMedia = t.TempDir()
+	t.Cleanup(func() { config.PathMedia = prev })
+	path := filepath.Join(config.PathMedia, "fixture")
+	require.NoError(t, os.WriteFile(path, payload, 0600))
+	svc := &stubMessageService{media: message.DownloadMediaResponse{FilePath: path, Filename: "test.pdf"}}
+	download := func() string {
+		res, err := InitMcpMessage(svc, &stubResolver{}).handleMessage(ctx, callReq(map[string]any{"action": "download_media", "return": "transfer", "phone": phone, "message_id": "one"}))
+		require.NoError(t, err)
+		require.False(t, res.IsError, resultText(t, res))
+		return res.StructuredContent.(map[string]any)["transfer_token"].(string)
+	}
+	token = download()
+	run("PUT", token, 0, []byte("a"), 404)
+	require.Equal(t, payload, run("GET", token, 0, nil, 200))
+	run("GET", token, 0, nil, 404)
+	token = download()
+	require.NoError(t, os.WriteFile(path, []byte("changed"), 0600))
+	run("GET", token, 0, nil, 410)
+}

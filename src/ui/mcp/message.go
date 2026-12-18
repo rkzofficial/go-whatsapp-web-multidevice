@@ -136,11 +136,27 @@ func (h *MessageHandler) handleMessage(ctx context.Context, request mcpg.CallToo
 		return mcpg.NewToolResultStructured(resp, resp.Status), nil
 	case "download_media":
 		mode := request.GetString("return", "path")
-		if mode != "path" && mode != "content" && mode != "chunk" {
-			return mcpg.NewToolResultError("return must be path, content or chunk"), nil
+		if mode != "path" && mode != "content" && mode != "chunk" && mode != "transfer" {
+			return mcpg.NewToolResultError("return must be path, content, transfer or chunk"), nil
 		}
 		if mode != "path" && ctx.Value(inlineMediaAuthKey{}) != true {
 			return mcpg.NewToolResultError("Inline media requires MCP authentication. Configure APP_BASIC_AUTH."), nil
+		}
+		if mode == "transfer" {
+			r, _ := ctx.Value(transferContextKey{}).(*Transfers)
+			if r == nil {
+				return mcpg.NewToolResultError("direct transfers unavailable"), nil
+			}
+			media, err := h.messageService.DownloadMedia(ctx, domainMessage.DownloadMediaRequest{MessageID: messageID, Phone: phone, Chunked: true})
+			if err != nil {
+				return mcpg.NewToolResultError(utils.MediaErrorForLog(err).Error()), nil
+			}
+			file, err := mediastore.OpenMedia(ctx, media.FilePath)
+			if err != nil {
+				return mcpg.NewToolResultError("cannot open downloaded media"), nil
+			}
+			defer file.Close()
+			return r.issue(&transfer{path: media.FilePath, filename: media.Filename, size: file.Size, modified: file.ModTime.UnixNano()}), nil
 		}
 		if mode == "chunk" {
 			return h.mediaChunk(ctx, device, phone, messageID, request.GetString("cursor", "")), nil

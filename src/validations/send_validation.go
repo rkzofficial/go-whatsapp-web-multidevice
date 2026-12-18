@@ -268,7 +268,11 @@ func ValidateSendFile(ctx context.Context, request domainSend.FileRequest) error
 		return err
 	}
 
-	if err := validateMediaSource("File", request.File, request.FileURL); err != nil {
+	if request.Staged != nil {
+		if request.IsScheduled() || request.StagedName == "" || request.File != nil || request.FileURL != nil {
+			return pkgError.ValidationError("staged document requires one immediate source")
+		}
+	} else if err := validateMediaSource("File", request.File, request.FileURL); err != nil {
 		return err
 	}
 

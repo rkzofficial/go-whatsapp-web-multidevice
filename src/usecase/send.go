@@ -784,7 +784,14 @@ func (service *serviceSend) SendFile(ctx context.Context, request domainSend.Fil
 	)
 
 	var uploadedFile whatsmeow.UploadResponse
-	if request.StreamURL && request.FileURL != nil && *request.FileURL != "" {
+	if request.Staged != nil {
+		var head []byte
+		uploadedFile, fileName, head, err = uploadStagedDocument(ctx, client, request.Staged, request.StagedName, dataWaRecipient)
+		if err != nil {
+			return response, err
+		}
+		request.MIMEType = resolveDocumentMIME(fileName, head)
+	} else if request.StreamURL && request.FileURL != nil && *request.FileURL != "" {
 		var head []byte
 		uploadedFile, fileName, head, err = streamDocument(ctx, client, *request.FileURL, dataWaRecipient)
 		if err != nil {

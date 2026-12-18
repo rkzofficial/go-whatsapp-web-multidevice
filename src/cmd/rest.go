@@ -273,6 +273,10 @@ func buildApp(ctx context.Context, svc services) (*fiber.App, error) {
 	// OAuth discovery/login/token routes and the OAuth-protected MCP route must
 	// be registered before the global Basic Auth middleware. When OAuth is off,
 	// existing grants are reconciled and MCP is mounted in its historical location below.
+	if config.McpEnabled && len(accounts) > 0 {
+		// This route accepts only an expiring, single-file capability issued by an authenticated MCP tool.
+		svc.Deps.Transfers = uimcp.RegisterTransfers(app, mcpPath+"/transfer")
+	}
 	oauthServer, err := registerMcpOAuth(app, dm, svc.Deps, accounts)
 	if err != nil {
 		return nil, fmt.Errorf("initialize MCP OAuth: %w", err)
