@@ -40,7 +40,7 @@ func (h *MessageHandler) AddMessageTools(mcpServer *server.MCPServer) {
 
 // handleMessage runs a whatsapp_message action on an existing message.
 func (h *MessageHandler) handleMessage(ctx context.Context, request mcpg.CallToolRequest) (*mcpg.CallToolResult, error) {
-	ctx, _, err := resolveDeviceContext(ctx, request, h.resolver)
+	ctx, device, err := resolveDeviceContext(ctx, request, h.resolver)
 	if err != nil {
 		return mcpg.NewToolResultError(err.Error()), nil
 	}
@@ -136,11 +136,14 @@ func (h *MessageHandler) handleMessage(ctx context.Context, request mcpg.CallToo
 		return mcpg.NewToolResultStructured(resp, resp.Status), nil
 	case "download_media":
 		mode := request.GetString("return", "path")
-		if mode != "path" && mode != "content" {
-			return mcpg.NewToolResultError("return must be path or content"), nil
+		if mode != "path" && mode != "content" && mode != "chunk" {
+			return mcpg.NewToolResultError("return must be path, content or chunk"), nil
 		}
-		if mode == "content" && ctx.Value(inlineMediaAuthKey{}) != true {
+		if mode != "path" && ctx.Value(inlineMediaAuthKey{}) != true {
 			return mcpg.NewToolResultError("Inline media requires MCP authentication. Configure APP_BASIC_AUTH."), nil
+		}
+		if mode == "chunk" {
+			return h.mediaChunk(ctx, device, phone, messageID, request.GetString("cursor", "")), nil
 		}
 		resp, err := h.messageService.DownloadMedia(ctx, domainMessage.DownloadMediaRequest{MessageID: messageID, Phone: phone, Inline: mode == "content"})
 		if err != nil {

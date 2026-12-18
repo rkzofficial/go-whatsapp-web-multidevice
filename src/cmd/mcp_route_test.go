@@ -345,10 +345,13 @@ func TestMcpDocumentUpload(t *testing.T) {
 	require.Empty(t, probe.request.MIMEType)
 
 	delete(args, "file_url")
-	// 3 MiB of raw data already occupies the 4 MiB MCP body budget before JSON.
-	args["content_base64"] = strings.Repeat("A", 4<<20)
-	status, _ = call(true)
-	require.Equal(t, fiber.StatusRequestEntityTooLarge, status)
+	// A document above the former MCP request ceiling should reach the sender.
+	large = bytes.Repeat([]byte("PDF fixture"), 1<<19)
+	args["content_base64"] = base64.StdEncoding.EncodeToString(large)
+	status, result = call(true)
+	require.Equal(t, fiber.StatusOK, status)
+	require.NotContains(t, result, "error")
+	require.True(t, bytes.Equal(large, probe.contents))
 }
 
 type inlineDownloadProbe struct {

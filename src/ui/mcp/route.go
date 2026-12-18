@@ -58,6 +58,9 @@ func Register(router fiber.Router, dm *whatsapp.DeviceManager, deps Deps) {
 		// Stateless: no server-initiated notifications or subscriptions are
 		// used, and it avoids tying a session store to Fiber's shutdown.
 		server.WithStateLess(true),
+		// Fiber already bounds the buffered request. Avoid imposing a second
+		// 4 MiB ceiling on authenticated media uploads in mcp-go.
+		server.WithMaxRequestBodyBytes(0),
 		// No server-initiated notifications are used, so the standalone GET
 		// SSE stream is never needed. Without this, a GET reaches mcp-go's
 		// "for { select { case <-writeChan: ...; case <-ctx.Done(): } }"

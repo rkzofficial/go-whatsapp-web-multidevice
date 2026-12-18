@@ -354,3 +354,49 @@ func TestDownloadMediaResult(t *testing.T) {
 		require.Nil(t, svc.downloaded)
 	})
 }
+
+func TestMediaChunksAcrossInlineBoundary(t *testing.T) {
+	previous := config.PathMedia
+	config.PathMedia = t.TempDir()
+	t.Cleanup(func() { config.PathMedia = previous })
+	name := filepath.Join(config.PathMedia, "private-fixture")
+	original := bytes.Repeat([]byte("synthetic"), 600000)
+	require.NoError(t, os.WriteFile(name, original, 0600))
+	svc := &stubMessageService{media: domainMessage.DownloadMediaResponse{FilePath: name, Filename: "invoice.pdf"}}
+	h := InitMcpMessage(svc, &stubResolver{})
+	args := map[string]any{"action": "download_media", "phone": "628", "message_id": "M1", "return": "chunk"}
+	ctx := context.WithValue(deviceCtx(), inlineMediaAuthKey{}, true)
+	denied, err := h.handleMessage(deviceCtx(), callReq(args))
+	require.NoError(t, err)
+	require.True(t, denied.IsError)
+	require.Nil(t, svc.downloaded)
+	var got []byte
+	for i := 0; i < 20; i++ {
+		res, err := h.handleMessage(ctx, callReq(args))
+		require.NoError(t, err)
+		require.False(t, res.IsError, resultText(t, res))
+		part := res.StructuredContent.(map[string]any)
+		require.EqualValues(t, len(got), part["offset"])
+		data, err := base64.StdEncoding.DecodeString(part["content_base64"].(string))
+		require.NoError(t, err)
+		require.LessOrEqual(t, len(data), chunkBytes)
+		got = append(got, data...)
+		cursor, more := part["next_cursor"]
+		if !more {
+			break
+		}
+		args["cursor"] = cursor
+		if i == 0 {
+			require.NotNil(t, svc.downloaded)
+			require.False(t, svc.downloaded.Inline)
+			svc.downloaded = nil
+			args["message_id"] = "other"
+			wrong, err := h.handleMessage(ctx, callReq(args))
+			require.NoError(t, err)
+			require.True(t, wrong.IsError)
+			args["message_id"] = "M1"
+		}
+	}
+	require.Nil(t, svc.downloaded)
+	require.True(t, bytes.Equal(original, got))
+}

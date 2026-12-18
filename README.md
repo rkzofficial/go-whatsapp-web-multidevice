@@ -625,11 +625,20 @@ uses the filename extension and then the bytes. Documents accept general file ty
 respective format checks. To send a public document by URL, pass `file_url` as the sole media
 source. The existing URL policy blocks private and loopback addresses by default.
 
-The MCP HTTP endpoint accepts up to 4 MiB (4,194,304 bytes) for the entire JSON request.
-Base64 takes four characters per three file bytes, so an inline file must be smaller than
-3 MiB, with room left for the tool arguments and JSON envelope. A reverse proxy may impose
-a smaller limit. For larger private documents, use a multipart `file` upload to
-`POST /send/file`, which accepts documents up to 50,000,000 bytes.
+This fork uses the HTTP server's request budget (100,000,000 bytes by default)
+for the entire JSON request, including Base64 overhead. The per-type decoded
+limits still apply to inline uploads. See the [Muse plan](docs/muse-parity.md).
+
+#### Downloading larger media
+
+Authenticated clients can call `whatsapp_message` with `action: "download_media"`,
+`return: "chunk"`, `phone`, `message_id` and `device_id`. Decode the structured
+`content_base64` of each response separately and write it at the byte `offset`.
+Repeat the same call with `cursor` set to `next_cursor` until that field is absent.
+Verify the assembled length against `file_size`. Each cursor is valid for 15 minutes
+on the same server process, account, device and message. A restart requires
+starting over. Local storage supports seeking. S3 currently reads past earlier
+bytes on each call, so prefer local storage for large transfers.
 
 #### Device selection
 
