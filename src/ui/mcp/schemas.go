@@ -126,7 +126,7 @@ const chatSchema = `{
   "type": "object",
   "required": ["action"],
   "properties": {
-    "action": {"type": "string", "enum": ["list_chats","list_contacts","get_messages","search_messages","message_context","export_messages","history_coverage","list_calls","mute","unmute","delete","archive","pin","read","set_disappearing","request_history"], "description": "Chat/contact query or chat setting. request_history asks the phone for older messages, anchored at the oldest stored message; they arrive asynchronously via history sync"},
+    "action": {"type": "string", "enum": ["list_chats","list_contacts","get_messages","search_messages","message_context","export_messages","history_coverage","list_calls","mute","unmute","delete","archive","pin","read","set_disappearing","request_history","backfill_history"], "description": "Chat/contact query or chat setting. request_history asks the phone for older messages, anchored at the oldest stored message; they arrive asynchronously via history sync"},
     "device_id": {"type": "string", "description": "Act as this device instead of the connection default"},
     "chat_jid": {"type": "string", "description": "Required for message_context, export_messages, history_coverage, mute, unmute. Optional for list_calls. get_messages/delete/archive/pin/read/set_disappearing/request_history: chat JID (e.g. 628@s.whatsapp.net or group@g.us)"},
     "limit": {"type": "integer", "minimum": 0, "maximum": 100, "description": "list_chats/get_messages: rows per page, 1-100 (default 25). list_contacts: rows per page; omit or 0 returns all contacts"},
@@ -149,6 +149,9 @@ const chatSchema = `{
     "pinned": {"type": "boolean", "description": "pin: true to pin, false to unpin"},
     "read": {"type": "boolean", "description": "read: true to mark the chat as read, false to mark it as unread. Chat-level flag only; no read receipts are sent"},
     "timer_seconds": {"type": "integer", "enum": [0, 86400, 604800, 7776000], "description": "set_disappearing: 0 (off), 86400 (24h), 604800 (7d), 7776000 (90d)"},
+    "chat_jids":{"type":"array","items":{"type":"string","minLength":1},"minItems":1,"maxItems":25,"description":"backfill_history: explicit person or group chats. Requests run sequentially."},
+    "max_batches":{"type":"integer","minimum":1,"maximum":100,"default":1,"description":"backfill_history: batches per chat. Stops if the oldest row does not advance."},
+    "wait_seconds":{"type":"integer","minimum":1,"maximum":60,"default":10,"description":"backfill_history: wait per batch. A timeout means no observed progress."},
     "count": {"type": "integer", "minimum": 1, "maximum": 500, "description": "request_history: how many older messages to request (default 50)"}
   },
   "allOf": [
@@ -161,6 +164,7 @@ const chatSchema = `{
     {"if": {"properties": {"action": {"const": "pin"}}},          "then": {"required": ["chat_jid", "pinned"]}},
     {"if": {"properties": {"action": {"const": "read"}}},         "then": {"required": ["chat_jid", "read"]}},
     {"if": {"properties": {"action": {"const": "set_disappearing"}}}, "then": {"required": ["chat_jid", "timer_seconds"]}},
+    {"if":{"properties":{"action":{"const":"backfill_history"}}},"then":{"required":["chat_jids"]}},
     {"if": {"properties": {"action": {"const": "request_history"}}},  "then": {"required": ["chat_jid"]}}
   ]
 }`

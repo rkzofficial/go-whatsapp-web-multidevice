@@ -33,7 +33,7 @@ func InitMcpChat(chatService domainChat.IChatUsecase, userService contactLister,
 
 func (h *ChatHandler) AddChatTools(mcpServer *server.MCPServer) {
 	tool := mcpg.NewTool("whatsapp_chat",
-		mcpg.WithDescription("Query and manage WhatsApp chats and contacts: list_chats, list_contacts, get_messages (chat history with filters), search_messages (find text across all stored chats on one device), message_context (surrounding messages), export_messages (oldest first), history_coverage (stored date range), list_calls, mute/unmute, archive/unarchive, delete (remove this account’s chat and local history), pin/unpin, read (mark the chat as read or unread, without read receipts), set_disappearing (disappearing-message timer), or request_history (ask the phone to sync older messages of a chat)."),
+		mcpg.WithDescription("Query and manage WhatsApp chats and contacts: list_chats, list_contacts, get_messages (chat history with filters), search_messages (find text across all stored chats on one device), message_context (surrounding messages), export_messages (oldest first), history_coverage (stored date range), list_calls, mute/unmute, archive/unarchive, delete (remove this account’s chat and local history), pin/unpin, read (mark the chat as read or unread, without read receipts), set_disappearing (disappearing-message timer), backfill_history (request older batches for multiple chats), or request_history (ask the phone to sync older messages of a chat)."),
 		mcpg.WithTitleAnnotation("Chat Management"),
 		mcpg.WithReadOnlyHintAnnotation(false),
 		mcpg.WithDestructiveHintAnnotation(true),
@@ -234,6 +234,16 @@ func (h *ChatHandler) handleChat(ctx context.Context, request mcpg.CallToolReque
 			return mcpg.NewToolResultError(err.Error()), nil
 		}
 		return mcpg.NewToolResultStructured(resp, resp.Message), nil
+	case "backfill_history":
+		jids, err := request.RequireStringSlice("chat_jids")
+		if err != nil {
+			return mcpg.NewToolResultError(err.Error()), nil
+		}
+		results, err := h.chatService.BackfillHistory(ctx, domainChat.BackfillRequest{ChatJIDs: jids, Count: request.GetInt("count", 50), MaxBatches: request.GetInt("max_batches", 1), WaitSeconds: request.GetInt("wait_seconds", 10)})
+		if err != nil {
+			return mcpg.NewToolResultError(err.Error()), nil
+		}
+		return mcpg.NewToolResultStructuredOnly(map[string]any{"chats": results}), nil
 	case "request_history":
 		resp, err := h.chatService.RequestChatHistory(ctx, domainChat.RequestChatHistoryRequest{
 			ChatJID: chatJID,

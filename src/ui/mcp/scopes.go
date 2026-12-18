@@ -30,7 +30,7 @@ var toolScopes = map[string]map[string]string{
 		"message_context": oauth.ScopeRead, "export_messages": oauth.ScopeRead, "history_coverage": oauth.ScopeRead, "list_calls": oauth.ScopeRead,
 		"mute": oauth.ScopeManage, "unmute": oauth.ScopeManage,
 		"archive": oauth.ScopeManage, "pin": oauth.ScopeManage, "read": oauth.ScopeManage,
-		"set_disappearing": oauth.ScopeManage, "request_history": oauth.ScopeManage,
+		"set_disappearing": oauth.ScopeManage, "request_history": oauth.ScopeManage, "backfill_history": oauth.ScopeManage,
 		"delete": oauth.ScopeDeleteChat,
 	},
 	"whatsapp_group": {

@@ -162,3 +162,17 @@ type MuteChatRequest struct {
 	Muted   bool
 	Seconds int
 }
+
+type BackfillRequest struct {
+	ChatJIDs                       []string
+	Count, MaxBatches, WaitSeconds int
+}
+
+type BackfillResult struct {
+	ChatJID         string `json:"chat_jid"`
+	Requests        int    `json:"requests_sent"`
+	Status          string `json:"status"`
+	InitialOldestID string `json:"initial_oldest_id,omitempty"`
+	OldestID        string `json:"oldest_id,omitempty"`
+	OldestTime      string `json:"oldest_time,omitempty"`
+}
