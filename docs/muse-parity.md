@@ -42,6 +42,30 @@ Start with a small request and check coverage again afterward. A chat without a 
 
 The pinned whatsmeow source provides `ParseJID`, `ToNonAD`, `BuildHistorySyncRequest`, `appstate.BuildMute`, `SendAppState`, `events.Star`, `WebMessageInfo.GetStarred`, `ContextInfo.GetIsForwarded` and `ContextInfo.GetForwardingScore`. Test these flows on a paired device before relying on them in Muse.
 
+## Recovery and management workflows
+
+These tools work on the selected device. Use the complete JID returned by a lookup, especially for groups. Choose a recipient explicitly when several candidates match.
+
+| Tool and action | Scope | Behavior |
+| --- | --- | --- |
+| `whatsapp_chat.resolve_recipient` | read | Supply `search` to match stored chats, phone numbers, names, aliases and tags. Exact matches rank first. The result can contain multiple people or groups. |
+| `whatsapp_chat.save_contact` | manage | Supply `phone`, `name`, optional `first_name` and `account_wide=true`. Requires a verified WhatsApp LID. The separate `phonebook=true` flag requests a primary address-book write. A submitted patch still depends on device sync. |
+| `whatsapp_chat.wait_messages` | read | Watch full JIDs in `chat_jids` for upserts including edits, with optional `incoming_only`, `since` and `wait_seconds`. Omitting the checkpoint starts at the current position. Use a separate checkpoint per filter. |
+| `whatsapp_chat.repair_history` | manage | Use `chat_jid` and `mode=gaps` or `mode=metadata`. Start with `dry_run=true`. Omit it to scan and request the selected windows automatically. |
+| `whatsapp_message.backfill_media` | read | Provide one chat in `phone`, optional `message_type`, `limit` and `offset`. Scans stored attachments and processes a page sequentially. Continue until the page is short. The results distinguish saved files, verified cache hits and failures. |
+| `whatsapp_message.select_reply` | send | Read `choices` from the incoming message's `context_metadata` JSON. Pass the exact `choice_id`, `phone` and `message_id`. List rows, reply buttons, hydrated template buttons, native quick replies and native single-select rows are supported. External links, calls and payment actions are excluded. |
+| `whatsapp_group.create` | manage | Set `community=true` to create a parent, or `community_id` to create a child. Provide a title. Participants are optional for those two modes. Supports `announce`, `locked` and `join_approval`. |
+| `whatsapp_chat.prune_groups` | delete_chat | Preview groups older than `days` (default 90) outside joined groups. Execution requires explicit `chat_jids` and `confirm=true`. Rechecks membership unless `include_active=true`. Deletes eligible local history through the age cutoff. Call records are retained. |
+| `whatsapp_chat.purge_local` | delete | Preview a single stored message with `chat_jid` and `message_id`. Add `confirm=true` to remove the local row, edits, reactions and poll definition. Future sync can restore it. |
+
+Both local cleanup actions leave WhatsApp, standalone downloaded files and identifier-only journal entries unchanged. Review OAuth grants before exposing cleanup tools.
+
+History repair checks five windows by default. Set `limit`, `offset`, `count`, `wait_seconds` and `min_gap_seconds` as needed. A changed window is evidence of a local update, not a completeness guarantee. A silent primary device can trigger one retry using the verified alternate phone or LID. Older-history backfill can also try the next chronological anchor. Allow for multiple waits per batch. Metadata requests operate before each anchor and cannot recover the newest message without a later anchor. The phone may omit star and forwarding fields. Preserve unknown values in that case. A gap can be ordinary inactivity.
+
+The cache records a path after successful downloads. Every hit requires a matching account, chat, message, plaintext SHA-256 and declared length. Missing or damaged files fall back to WhatsApp. Files without recorded hints or hashes must be downloaded again. Keep adequate disk space for staging, persistent files and history growth.
+
+Protocol checks for these workflows used the pinned `GetUserInfo`, `SendAppState`, `ContactAction`, `ReqCreateGroup`, `GetJoinedGroups`, `GetGroupInfo`, `BuildHistorySyncRequest`, `SourceWebMsg` and waE2E reply message types. Test actual recipient behavior before relying on business-specific interactive responses.
+
 ## Following archive changes
 
 1. Call `whatsapp_chat` with `{"action":"message_checkpoint","device_id":"main"}` before an initial `export_archive`. Save the returned `next_checkpoint` separately for each account.
@@ -112,12 +136,12 @@ Reviewed the [CLI commands at 60ba4e5](https://github.com/openclaw/wacli/tree/60
 | --- | --- | --- |
 | accounts, auth, sync, doctor, store | Device selection, status, pairing, logout, reconnect and server-managed sync | CLI store maintenance, diagnostics, cleanup and sync health reports have no direct equivalents |
 | calls, chats | Incoming logs, list, read state, archive, pin and mute | Compare call coverage and chat detail. Local bulk cleanup differs from chat deletion |
-| contacts, labels | Search, check, detailed contacts, local aliases, tags and observed WhatsApp Lists | Phone contact save, OS imports, interactive recipient resolution and dynamic List membership |
-| history | Page preview, coverage, interval scan, explicit anchor and multi-chat requests | No automatic gap repair or fallback to alternate identities and later anchors after a timeout |
-| media | Single downloads, automatic phone retry for expired media, binary transfer and chunks | Explicit batch recovery is available. Automatic missing-file selection and offline hash-verified cache reuse remain open |
-| messages | Search, context, flags, per-chat and account export, edits, history, delete, revoke, forward, reactions and checkpoint polling | Chat-filtered waiting and local-only purge remain open. Old star and forwarding flags may be unknown |
-| send, poll, polls | Text, files, voice, stickers, contacts, location, polls, votes, reactions, status and replies | Poll listing and partial results are available. Check interactive response selection, the status archive and supported formats. Status colors support RGB and ARGB via `ExtendedTextMessage.BackgroundArgb` and `TextArgb`. Fonts use names from `ExtendedTextMessage_FontType` |
-| groups, channels | Group settings, participants, invitations, join approvals, photos, channel info, membership and posts | Community listing, linking and unlinking are available. Check pruning, community creation and exact channel join behavior |
+| contacts, labels | Search, check, detailed contacts, local aliases, tags and observed WhatsApp Lists | Account contact writes and ranked resolution are supported. OS address-book imports and dynamic List membership are separate |
+| history | Page preview, coverage, interval scan, explicit anchor and multi-chat requests | Automatic repair runs on request. Phone history availability determines coverage |
+| media | Single downloads, automatic phone retry for expired media, binary transfer and chunks | Page-based automatic backfill and verified offline cache reuse require stored media metadata |
+| messages | Search, context, flags, per-chat and account export, edits, history, delete, revoke, forward, reactions and checkpoint polling | Chat-filtered waiting and local removal are available. Some historic flags may remain unknown after refresh |
+| send, poll, polls | Text, files, voice, stickers, contacts, location, polls, votes, reactions, status and replies | Poll listing and partial results are available. Validate interactive replies against individual providers. Read stored statuses with get_messages on status@broadcast. Status colors support RGB and ARGB via `ExtendedTextMessage.BackgroundArgb` and `TextArgb`. Fonts use names from `ExtendedTextMessage_FontType` |
+| groups, channels | Group settings, participants, invitations, join approvals, photos, channel info, membership and posts | Community creation, linking, listing, unlinking and local group pruning are available. Check channel joins with the intended invite format |
 | presence, profile | Typing, paused, subscription, avatar lookup, upload and removal, name, About and business info | Check exact readback of personal profile fields |
 | help, docs, version, completion | MCP tool discovery and server metadata | Shell-specific commands stay with the CLI |
 
@@ -125,7 +149,7 @@ Reviewed the [CLI commands at 60ba4e5](https://github.com/openclaw/wacli/tree/60
 
 1. Compare representative chats against the old archive. Check for missing history, status formats and expired media. Test OAuth grants, refresh, reconnection and MCP discovery on a separate store.
 2. Verify large transfers in Muse in both directions. Confirm the agent can handle expiring transfer tickets privately. Check hashes and disk usage. Confirm outgoing actions with the user before sending.
-3. Build a pinned image. Stop the service and back up the paired store and configuration before upgrading. The fork migrates SQLite through version 69 and PostgreSQL through version 6. Only one process may use the paired store at a time.
+3. Build a pinned image. Stop the service and back up the paired store and configuration before upgrading. The fork migrates SQLite through version 70 and PostgreSQL through version 7. Only one process may use the paired store at a time.
 4. To remove the optional index, start the FTS5-capable fork with the setting disabled. For a full rollback restore the original image and matching pre-upgrade snapshot together.
 
 ## Local checks
