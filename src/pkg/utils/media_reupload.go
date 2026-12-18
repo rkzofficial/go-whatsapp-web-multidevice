@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/config"
@@ -71,7 +72,15 @@ func downloadReuploadedMedia(ctx context.Context, downloader mediaDownloader, di
 	}
 
 	mediaType := whatsmeow.GetMediaType(mediaFile)
-	encrypted, err := fetchEncryptedMedia(ctx, downloader, directPath, mediaFile.GetFileEncSHA256(), mediaType)
+	if ctx.Value(diskDocumentKey{}) == true && inlineMediaType(ctx) == "" && mediaType == whatsmeow.MediaDocument {
+		return recoverDiskDocument(ctx, downloader, directPath, mediaFile, storageLocation)
+	}
+	var encrypted []byte
+	err := fetchEncryptedMedia(ctx, downloader, directPath, mediaFile.GetFileEncSHA256(), mediaType, func(body io.Reader) error {
+		var err error
+		encrypted, err = io.ReadAll(body)
+		return err
+	})
 	if err != nil {
 		if inlineType := inlineMediaType(ctx); inlineType != "" && errors.Is(err, errFileTooLarge) && config.WhatsappSettingMaxDownloadSize >= InlineMediaMaxBytes {
 			return ReuploadedMedia{}, InlineMediaSizeError(inlineType, InlineMediaMaxBytes+1, true)
@@ -102,48 +111,107 @@ func downloadReuploadedMedia(ctx context.Context, downloader mediaDownloader, di
 	}, nil
 }
 
-// fetchEncryptedMedia tries each host of the media connection, like
-// whatsmeow's DownloadMediaWithPath, and returns the encrypted file.
-func fetchEncryptedMedia(ctx context.Context, downloader mediaDownloader, directPath string, fileEncSHA256 []byte, mediaType whatsmeow.MediaType) ([]byte, error) {
+// fetchEncryptedMedia retries host failures. The sink starts at zero on every attempt.
+func fetchEncryptedMedia(ctx context.Context, downloader mediaDownloader, directPath string, fileEncSHA256 []byte, mediaType whatsmeow.MediaType, sink func(io.Reader) error) error {
 	mediaConn, err := downloader.RefreshMediaConn(ctx, false)
 	if err != nil {
-		return nil, fmt.Errorf("failed to refresh media connections: %w", err)
+		return fmt.Errorf("failed to refresh media connections: %w", err)
 	}
 	if mediaConn == nil || len(mediaConn.Hosts) == 0 {
-		return nil, errors.New("no media hosts available")
+		return errors.New("no media hosts available")
 	}
-
 	query := reuploadedMediaQuery(directPath, fileEncSHA256, mediaType)
-	var lastErr error
 	for _, host := range mediaConn.Hosts {
-		encrypted, err := fetchFromMediaHost(ctx, downloader, "https://"+host.Hostname+directPath+query)
+		var resp *http.Response
+		resp, err = downloader.DoMediaDownloadRequest(ctx, "https://"+host.Hostname+directPath+query)
 		if err == nil {
-			return encrypted, nil
+			body := &io.LimitedReader{R: resp.Body, N: downloadWireLimit(ctx, true) + 1}
+			err = sink(body)
+			resp.Body.Close()
+			if body.N == 0 {
+				return errFileTooLarge
+			}
+			if err == nil {
+				return nil
+			}
 		}
-		lastErr = err
 		if ctx.Err() != nil || isFinalMediaFetchError(err) {
 			break
 		}
 	}
-	return nil, fmt.Errorf("failed to fetch re-uploaded media: %w", lastErr)
+	return fmt.Errorf("failed to fetch re-uploaded media: %w", err)
 }
 
-func fetchFromMediaHost(ctx context.Context, downloader mediaDownloader, mediaURL string) ([]byte, error) {
-	response, err := downloader.DoMediaDownloadRequest(ctx, mediaURL)
+// A phone can upload a different copy. Authenticate the entire ciphertext
+// before decrypting in place and publish only after computing both new hashes.
+func recoverDiskDocument(ctx context.Context, downloader mediaDownloader, path string, media whatsmeow.DownloadableMessage, dir string) (ReuploadedMedia, error) {
+	var result ReuploadedMedia
+	if len(media.GetMediaKey()) == 0 {
+		return result, errors.New("media key is missing")
+	}
+	extracted, err := storeDownloadedMedia(ctx, dir, media, func(file *os.File) error {
+		wire := sha256.New()
+		var size int64
+		err := fetchEncryptedMedia(ctx, downloader, path, media.GetFileEncSHA256(), whatsmeow.MediaDocument, func(body io.Reader) error {
+			if err := file.Truncate(0); err != nil {
+				return err
+			}
+			if _, err := file.Seek(0, io.SeekStart); err != nil {
+				return err
+			}
+			wire.Reset()
+			var err error
+			size, err = io.Copy(io.MultiWriter(file, wire), body)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		n := size - mediaHMACLength
+		if n <= 0 {
+			return whatsmeow.ErrTooShortFile
+		}
+		mac := make([]byte, mediaHMACLength)
+		if _, err = file.ReadAt(mac, n); err != nil {
+			return err
+		}
+		iv, key, err := authenticatedMediaKeys(io.NewSectionReader(file, 0, n), mac, media.GetMediaKey(), whatsmeow.MediaDocument)
+		if errors.Is(err, whatsmeow.ErrInvalidMediaHMAC) {
+			return ErrInvalidReuploadedMediaHMAC
+		}
+		if err != nil {
+			return err
+		}
+		if err = ctx.Err(); err != nil {
+			return err
+		}
+		if err = file.Truncate(n); err != nil {
+			return err
+		}
+		if _, err = file.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+		if err = cbcutil.DecryptFile(key, iv, file); err != nil {
+			return err
+		}
+		plain := sha256.New()
+		length, err := io.Copy(plain, io.NewSectionReader(file, 0, n))
+		if err != nil {
+			return err
+		}
+		if length > downloadBudget(ctx) {
+			return errFileTooLarge
+		}
+		result.FileLength = uint64(length)
+		result.FileSHA256 = plain.Sum(nil)
+		result.FileEncSHA256 = wire.Sum(nil)
+		return ctx.Err()
+	})
 	if err != nil {
-		return nil, err
+		return ReuploadedMedia{}, err
 	}
-	defer response.Body.Close()
-
-	maxEncryptedSize := downloadWireLimit(ctx, true)
-	encrypted, err := io.ReadAll(io.LimitReader(response.Body, maxEncryptedSize+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(encrypted)) > maxEncryptedSize {
-		return nil, errFileTooLarge
-	}
-	return encrypted, nil
+	result.ExtractedMedia = extracted
+	return result, nil
 }
 
 // IsExpiredMediaError reports whether a download failed because the media is

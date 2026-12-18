@@ -1164,7 +1164,7 @@ func downloadWithImageRetry(ctx context.Context, msg whatsmeow.DownloadableMessa
 type diskDocumentKey struct{}
 
 // WithDiskDocument is only for an explicit, authenticated document fetch.
-// In-memory re-upload recovery keeps its original budget.
+// Re-upload recovery must also use disk when this option is set.
 func WithDiskDocument(ctx context.Context) context.Context {
 	return context.WithValue(ctx, diskDocumentKey{}, true)
 }

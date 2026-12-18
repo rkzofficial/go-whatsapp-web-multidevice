@@ -208,3 +208,28 @@ func TestReuploadedInlineMediaSizeLimit(t *testing.T) {
 		}
 	}
 }
+
+func TestRecoveredDiskDocument(t *testing.T) {
+	key := bytes.Repeat([]byte{42}, 32)
+	plain := bytes.Repeat([]byte("document"), 800001)
+	wire := encryptTestMedia(t, plain, key, whatsmeow.MediaDocument)
+	doc := &waE2E.DocumentMessage{MediaKey: key, FileName: proto.String("test.pdf"), Mimetype: proto.String("application/pdf")}
+	fake := &fakeMediaDownloader{hosts: []string{"test"}, responses: map[string]func() (*http.Response, error){"test": func() (*http.Response, error) { return &http.Response{Body: io.NopCloser(bytes.NewReader(wire))}, nil }}}
+	ctx := WithDiskDocument(t.Context())
+	media, err := downloadReuploadedMedia(ctx, fake, "/file", doc, t.TempDir())
+	require.NoError(t, err)
+	got, err := os.ReadFile(media.MediaPath)
+	require.NoError(t, err)
+	require.Equal(t, plain, got)
+	a, b := sha256.Sum256(plain), sha256.Sum256(wire)
+	require.Equal(t, a[:], media.FileSHA256)
+	require.Equal(t, b[:], media.FileEncSHA256)
+	require.Equal(t, uint64(len(plain)), media.FileLength)
+	wire[1] ^= 1
+	dir := t.TempDir()
+	_, err = downloadReuploadedMedia(ctx, fake, "/file", doc, dir)
+	require.ErrorIs(t, err, ErrInvalidReuploadedMediaHMAC)
+	files, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	require.Empty(t, files)
+}

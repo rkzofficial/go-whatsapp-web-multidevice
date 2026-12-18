@@ -1070,7 +1070,7 @@ func (service serviceMessage) DownloadMedia(ctx context.Context, request domainM
 	}
 	extractedMedia, err := service.extractMedia(downloadCtx, client, dateDir, downloadableMsg)
 	if utils.IsExpiredMediaError(err) {
-		extractedMedia, err = service.recoverExpiredMedia(ctx, client, message, dateDir, err)
+		extractedMedia, err = service.recoverExpiredMedia(downloadCtx, client, message, dateDir, err)
 	}
 	if err != nil {
 		return response, fmt.Errorf("failed to download media: %w", err)
