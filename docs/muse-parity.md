@@ -2,13 +2,37 @@
 
 The goal is to retire the copy of [wacli v0.28.0](https://github.com/openclaw/wacli/tree/v0.28.0/docs) on Muse's computer. Keep the existing GOWA v10.6.1 pairing, OAuth grants and chat store. A new linked device cannot guarantee recovery of old messages. Keep the original archive until coverage is compared.
 
-## Delivery order
+## Actions on the muse-v10 branch
 
-1. **Search the archive.** Add a read-only action across chats in one account. Test duplicate message IDs, device isolation, literal text, paging, sender direction, date and media filters. Add exact sender, file type, context around a message, and chronological export next. Benchmark before adding SQLite FTS5 with a migration, index maintenance and a PostgreSQL alternative.
-2. **Move attachments.** Target WhatsApp's own file support without a separate MCP file ceiling. Keep memory bounded through disk-backed transfer. Check both directions against WhatsApp and Muse independently. For larger private downloads and uploads, test what Muse can fetch and upload, then add expiring, single-file transfers with authorization, size checks, cleanup and no credentials in logs. Check file hashes with synthetic PDF, image and voice fixtures. Avoid returning tens of megabytes of base64 to the model.
-3. **Check sync coverage.** Expose oldest and latest stored timestamps per chat, gaps and sync status. Build bounded backfill on request_history, with deduplication, progress and a stop condition when the phone returns no older data. Verify the existing expired-media recovery against a paired test device. Compare selected chats against the old archive before retiring it.
-4. **Fill daily workflow gaps.** Expose existing call records, contact lookup and aliases, starred and forwarded filters where metadata exists, mute controls and any missing status formats after checking existing status@broadcast support. Map each action to a least-privilege OAuth scope. Test rejected grants and require explicit approval in Muse for outgoing actions. Verify protocol support before promising new event fields.
-5. **Qualify a release.** Build a pinned amd64 image. Test discovery and scoped calls on a separate synthetic store. Back up the stopped production store and configuration before switching images. Never run two processes on the paired store. Verify OAuth refresh, reconnection and actual Muse behavior. Roll back with the original image and matching snapshot if needed.
+Use `whatsapp_chat` with the paired device ID. The following read actions require `whatsapp:read`.
+
+| Action | Usage |
+| --- | --- |
+| `search_messages` | Search all stored chats in one account. Use `starred_only` or `forwarded_only` to search without a text query. |
+| `get_messages`, `export_messages` | Supply `chat_jid`. Export returns chronological JSON pages. Use `limit` (default 25, up to 100) and `offset` to collect the rows. |
+| `message_context` | Supply `chat_jid` and `message_id`. Both `before` and `after` default to five rows. Set both to zero to retrieve just the anchor. |
+| `history_coverage` | Check the oldest and newest stored message IDs and timestamps for one chat. Synthetic call records are excluded. A date range cannot establish that every message is present. |
+| `list_calls` | Read stored incoming call records, optionally filtered by `chat_jid`. |
+| `list_contacts` | Filter by name or JID using `search` before pagination. |
+| `contact_labels` | Find local aliases and tags by `search` or `chat_jid`. Use the returned JID for subsequent calls. |
+
+Search, retrieval and export support `sender_jid` and `message_type` (text, image, audio, ptt, video, document, sticker or call). The archive records star and forwarding metadata when observed. Earlier rows may lack these fields until resynced. A star update arriving before the message is stored can be missed.
+
+The following actions require `whatsapp:manage`.
+
+| Action | Usage |
+| --- | --- |
+| `set_alias`, `remove_alias`, `add_tag`, `remove_tag` | Supply an individual contact's `chat_jid` and a `label` except when removing the alias. Each account stores its own aliases and tags locally. They do not sync to the phone. |
+| `mute`, `unmute` | Supply `chat_jid`. Mute requires `mute_seconds`, where zero means indefinitely. |
+| `backfill_history` | Supply 1–25 explicit `chat_jids`. The server deduplicates chats and processes them sequentially. Each batch requests `count` messages (default 50, up to 500). The defaults are one batch per chat and a ten-second wait per batch. |
+
+Start with a small request and check coverage again afterward. A chat without a stored starting message returns `no_anchor`. A `no_progress` result means no older row arrived during the wait. The phone can still send history later. Keep the total wait within the client's request timeout.
+
+```json
+{"action":"backfill_history","device_id":"main","chat_jids":["15550100001@s.whatsapp.net"],"max_batches":2,"wait_seconds":10}
+```
+
+The pinned whatsmeow source provides `ParseJID`, `ToNonAD`, `BuildHistorySyncRequest`, `appstate.BuildMute`, `SendAppState`, `events.Star`, `WebMessageInfo.GetStarred`, `ContextInfo.GetIsForwarded` and `ContextInfo.GetForwardingScore`. Test these flows on a paired device before relying on them in Muse.
 
 ## Search example
 
@@ -18,9 +42,13 @@ Call whatsapp_chat with the following arguments. Omit chat_jid. Use the chat_jid
 {"action":"search_messages","device_id":"main","search":"invoice","limit":20,"offset":0,"media_only":true}
 ```
 
-Results cover stored message text for the selected account only. They include a total and are ordered newest first. This is a substring scan, with database-specific case folding. It does not search attachment contents. Existing get_messages continues to require a chat. Offset pages can shift while new messages arrive.
+Results cover stored message text for the selected account only. They include a total and are ordered newest first. Matching uses literal substrings, with database-specific case folding. It does not search attachment contents. Existing get_messages continues to require a chat. Offset pages can shift while new messages arrive.
 
-## First implementation on muse-v10
+### Optional SQLite search index
+
+Set `CHAT_STORAGE_FTS5=true` on an FTS5-capable build to enable the trigram index. It defaults to off. Cross-chat searches of at least three characters can use the index to select candidates before checking the substring. Short queries and PostgreSQL use scans. On a synthetic Mac M5 benchmark with 10,000 messages and ten matches for `invoice`, a result page and count took 3.29 ms scanning and 0.17 ms indexed. Real performance depends on the archive and query.
+
+## Attachment support
 
 | Workflow | Implemented | Remaining verification |
 | --- | --- | --- |
@@ -33,14 +61,23 @@ Results cover stored message text for the selected account only. They include a 
 
 MCP POST handlers have a 30-minute deadline. Client and proxy timeouts can be shorter. Check delivery before retrying a timed-out send. Staging and persistent downloads require free disk space. Measure peak disk usage, concurrent transfers, cleanup and memory before deploying. The current chunk API is a fallback for clients that can assemble data programmatically. A direct transfer path is preferable for multi-gigabyte files.
 
-### Local checks
+## Before switching Muse
+
+1. Compare representative chats against the old archive. Check for missing history, status formats and expired media. Test OAuth grants, refresh, reconnection and MCP discovery on a separate store.
+2. Verify large transfers in Muse in both directions. A direct private upload and download workflow with expiring links remains open. Check hashes and disk usage. Confirm outgoing actions with the user before sending.
+3. Build a pinned image. Stop the service and back up the paired store and configuration before upgrading. The fork migrates SQLite through version 66 and PostgreSQL through version 3. Only one process may use the paired store at a time.
+4. To remove the optional index, start the FTS5-capable fork with the setting disabled. For a full rollback restore the original image and matching pre-upgrade snapshot together.
+
+## Local checks
 
 Run from `src/` with Go 1.27.5, FFmpeg with WebP support, cwebp and webpmux.
 
 ```sh
-go test ./...
-go vet ./...
-go build -o /tmp/gowa-muse .
+# Set GOWA_TEST_POSTGRES_URI to a disposable test database for PostgreSQL coverage.
+go test -tags sqlite_fts5 ./...
+go vet -tags sqlite_fts5 ./...
+go build -tags sqlite_fts5 -o /tmp/gowa-muse .
+go test -tags sqlite_fts5 ./infrastructure/chatstorage -run TestMuseTrigram -bench BenchmarkMuseArchive -benchtime=400ms
 ```
 
 Fixtures exercise a 50 MiB HTTP source, a 51 MiB reader with fake WhatsApp uploads, an oversized declared length, signed-URL error handling, staged-file cleanup and byte-for-byte reconstruction above 5 MiB. No live message is needed.
