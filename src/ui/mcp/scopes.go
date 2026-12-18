@@ -19,13 +19,14 @@ var toolScopes = map[string]map[string]string{
 		"pause": oauth.ScopeManage, "resume": oauth.ScopeManage, "cancel": oauth.ScopeManage,
 	},
 	"whatsapp_message": {
-		"download_media": oauth.ScopeRead,
-		"react":          oauth.ScopeSend, "edit": oauth.ScopeSend, "poll_vote": oauth.ScopeSend,
+		"download_media_batch": oauth.ScopeRead, "download_media": oauth.ScopeRead,
+		"react": oauth.ScopeSend, "edit": oauth.ScopeSend, "poll_vote": oauth.ScopeSend,
 		"mark_read": oauth.ScopeManage, "mark_played": oauth.ScopeManage,
 		"star": oauth.ScopeManage, "unstar": oauth.ScopeManage, "pin": oauth.ScopeManage, "unpin": oauth.ScopeManage,
 		"revoke": oauth.ScopeDelete, "delete": oauth.ScopeDelete,
 	},
 	"whatsapp_chat": {
+		"lists": oauth.ScopeRead, "list_members": oauth.ScopeRead, "message_edits": oauth.ScopeRead, "list_polls": oauth.ScopeRead, "poll_info": oauth.ScopeRead,
 		"list_chats": oauth.ScopeRead, "list_contacts": oauth.ScopeRead, "contact_labels": oauth.ScopeRead,
 		"set_alias": oauth.ScopeManage, "remove_alias": oauth.ScopeManage, "add_tag": oauth.ScopeManage, "remove_tag": oauth.ScopeManage, "get_messages": oauth.ScopeRead, "search_messages": oauth.ScopeRead,
 		"message_context": oauth.ScopeRead, "export_messages": oauth.ScopeRead, "history_plan": oauth.ScopeRead, "history_gaps": oauth.ScopeRead, "history_coverage": oauth.ScopeRead, "list_calls": oauth.ScopeRead,
@@ -35,6 +36,7 @@ var toolScopes = map[string]map[string]string{
 		"delete": oauth.ScopeDeleteChat,
 	},
 	"whatsapp_group": {
+		"community_groups": oauth.ScopeRead, "community_link": oauth.ScopeManage, "community_unlink": oauth.ScopeDelete,
 		"info_from_link": oauth.ScopeRead, "info": oauth.ScopeRead, "participants": oauth.ScopeRead, "join_requests": oauth.ScopeRead,
 		"create": oauth.ScopeManage, "join_with_link": oauth.ScopeManage, "add_participants": oauth.ScopeManage,
 		"promote": oauth.ScopeManage, "demote": oauth.ScopeManage, "invite_link": oauth.ScopeManage,
@@ -57,7 +59,7 @@ var toolScopes = map[string]map[string]string{
 		"info": oauth.ScopeRead, "check": oauth.ScopeRead, "business_profile": oauth.ScopeRead, "avatar": oauth.ScopeRead,
 		"my_privacy": oauth.ScopeRead, "my_groups": oauth.ScopeRead, "my_newsletters": oauth.ScopeRead, "my_contacts_detailed": oauth.ScopeRead,
 		"subscribe_presence": oauth.ScopeManage, "set_push_name": oauth.ScopeManage, "set_about": oauth.ScopeManage,
-		"remove_avatar": oauth.ScopeManage,
+		"set_avatar": oauth.ScopeManage, "remove_avatar": oauth.ScopeManage,
 	},
 }
 

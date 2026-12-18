@@ -6,6 +6,8 @@ import (
 
 // IGroupManagement handles basic group management operations
 type IGroupManagement interface {
+	CommunityGroups(ctx context.Context, parent string) ([]CommunityGroup, error)
+	SetCommunityLink(ctx context.Context, parent, child string, link bool) error
 	JoinGroupWithLink(ctx context.Context, request JoinGroupWithLinkRequest) (groupID string, err error)
 	LeaveGroup(ctx context.Context, request LeaveGroupRequest) (err error)
 	CreateGroup(ctx context.Context, request CreateGroupRequest) (groupID string, err error)
@@ -39,4 +41,10 @@ type IGroupUsecase interface {
 	IGroupManagement
 	IGroupParticipants
 	IGroupSettings
+}
+
+type CommunityGroup struct {
+	JID     string `json:"group_id"`
+	Name    string `json:"name"`
+	Default bool   `json:"is_default"`
 }

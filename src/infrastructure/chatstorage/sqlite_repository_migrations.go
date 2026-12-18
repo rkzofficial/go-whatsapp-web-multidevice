@@ -490,5 +490,7 @@ func (r *SQLRepository) getMigrations() []string {
 		archiveFlagMigration,
 		// Migration 66: local contact labels are scoped to the paired account.
 		contactLabelMigration,
+		// Migration 67: observed Lists and explicit associations.
+		observedListsMigration,
 	}
 }

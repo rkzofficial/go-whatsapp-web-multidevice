@@ -64,6 +64,10 @@ func (s *stubUserToolService) ChangeAbout(_ context.Context, r domainUser.Change
 	return s.err
 }
 
+func (s *stubUserToolService) ChangeAvatar(_ context.Context, req domainUser.ChangeAvatarRequest) error {
+	s.record("set_avatar", req.Avatar.Filename)
+	return s.err
+}
 func (s *stubUserToolService) RemoveAvatar(context.Context) error {
 	s.record("remove_avatar", "")
 	return s.err

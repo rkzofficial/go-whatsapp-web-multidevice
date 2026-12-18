@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	domainMessage "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/message"
+	"github.com/aldinokemal/go-whatsapp-web-multidevice/infrastructure/whatsapp"
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/pkg/mediastore"
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/pkg/utils"
 	mcpg "github.com/mark3labs/mcp-go/mcp"
@@ -28,7 +29,7 @@ func InitMcpMessage(messageService domainMessage.IMessageUsecase, resolver devic
 
 func (h *MessageHandler) AddMessageTools(mcpServer *server.MCPServer) {
 	tool := mcpg.NewTool("whatsapp_message",
-		mcpg.WithDescription("Operate on an existing WhatsApp message: react, poll_vote, edit, revoke (delete for everyone), delete (for me), mark_read, mark_played, star, unstar, pin, unpin, or download_media."),
+		mcpg.WithDescription("Operate on an existing WhatsApp message: react, poll_vote, edit, revoke (delete for everyone), delete (for me), mark_read, mark_played, star, unstar, pin, unpin, download_media, or download_media_batch (save selected attachments in one chat, with phone recovery for expired files)."),
 		mcpg.WithTitleAnnotation("Message Operations"),
 		mcpg.WithReadOnlyHintAnnotation(false),
 		mcpg.WithDestructiveHintAnnotation(true),
@@ -54,6 +55,17 @@ func (h *MessageHandler) handleMessage(ctx context.Context, request mcpg.CallToo
 		return mcpg.NewToolResultError(err.Error()), nil
 	}
 	utils.SanitizePhone(&phone)
+	if action == "download_media_batch" {
+		paired := device.PairedSender()
+		if paired == nil || ctx.Value(inlineMediaAuthKey{}) != true {
+			return mcpg.NewToolResultError("authenticated paired device required"), nil
+		}
+		ids, err := request.RequireStringSlice("message_ids")
+		if err != nil || len(ids) == 0 || len(ids) > 25 || phone == "" {
+			return mcpg.NewToolResultError("expected phone and 1-25 message IDs"), nil
+		}
+		return h.downloadBatch(whatsapp.ContextWithDevice(ctx, paired), phone, ids), nil
+	}
 	messageID, err := request.RequireString("message_id")
 	if err != nil {
 		return mcpg.NewToolResultError(err.Error()), nil
@@ -215,4 +227,32 @@ func inlineMediaResult(ctx context.Context, media domainMessage.DownloadMediaRes
 	}
 	result.Content = append(result.Content, block)
 	return result
+}
+
+// Keep one active download per batch and reuse the single-message recovery path.
+// Never return raw transport errors, which may contain private media URLs.
+func (h *MessageHandler) downloadBatch(ctx context.Context, phone string, ids []string) *mcpg.CallToolResult {
+	seen := map[string]bool{}
+	for _, id := range ids {
+		if strings.TrimSpace(id) == "" || seen[id] {
+			return mcpg.NewToolResultError("message IDs must be nonempty and unique")
+		}
+		seen[id] = true
+	}
+	results := make([]map[string]any, 0, len(ids))
+	for _, id := range ids {
+		if ctx.Err() != nil {
+			break
+		}
+		item := map[string]any{"message_id": id, "status": "failed"}
+		res, err := h.messageService.DownloadMedia(ctx, domainMessage.DownloadMediaRequest{Phone: phone, MessageID: id, Chunked: true})
+		if err == nil {
+			item["status"] = "saved"
+			item["filename"] = res.Filename
+			item["file_path"] = res.FilePath
+			item["file_size"] = res.FileSize
+		}
+		results = append(results, item)
+	}
+	return mcpg.NewToolResultStructuredOnly(map[string]any{"data": results, "cancelled": ctx.Err() != nil})
 }

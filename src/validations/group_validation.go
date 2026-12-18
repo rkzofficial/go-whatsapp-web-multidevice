@@ -253,3 +253,12 @@ func ValidateSetGroupJoinApproval(ctx context.Context, request domainGroup.SetGr
 	}
 	return nil
 }
+
+var communityJID = regexp.MustCompile(`^[0-9]+(-[0-9]+)?@g\.us$`)
+
+func ValidateCommunity(parent, child string, change bool) error {
+	if !communityJID.MatchString(parent) || (change && (!communityJID.MatchString(child) || child == parent)) {
+		return pkgError.ValidationError("expected a community group JID and a distinct subgroup JID for changes")
+	}
+	return nil
+}

@@ -85,12 +85,20 @@ type StarStore interface {
 	SetMessageStar(ctx context.Context, deviceID, chatJID, messageID string, starred bool, at time.Time) error
 }
 
+type ArchiveReader interface {
+	StoredPolls(context.Context, string, chat.ArchiveQuery) ([]chat.StoredPoll, error)
+	StoredEdits(context.Context, string, chat.ArchiveQuery) ([]chat.StoredEdit, error)
+	ObservedLists(context.Context, string, chat.ArchiveQuery) ([]chat.ListObservation, error)
+}
+
 type ContactLabelStore interface {
 	ChangeContactLabel(ctx context.Context, account string, req chat.LabelRequest) error
 	ContactLabels(account, jid string) ([]chat.ContactLabel, error)
 }
 
 type IChatStorageRepository interface {
+	ArchiveReader
+	ObserveList(context.Context, string, chat.ListObservation) error
 	ContactLabelStore
 	StarStore
 	BlastRepository

@@ -13,12 +13,13 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 )
 
-// whatsapp_chat lists basic contacts. Avatar uploads and blocklist changes are REST only.
+// whatsapp_chat lists basic contacts. Blocklist changes are REST only.
 type userToolService interface {
 	domainUser.IUserInfo
 	domainUser.IUserPrivacy
 	Avatar(context.Context, domainUser.AvatarRequest) (domainUser.AvatarResponse, error)
 	ChangeAbout(context.Context, domainUser.ChangeAboutRequest) error
+	ChangeAvatar(context.Context, domainUser.ChangeAvatarRequest) error
 	RemoveAvatar(context.Context) error
 	ChangePushName(context.Context, domainUser.ChangePushNameRequest) error
 	MyListGroups(context.Context, domainUser.MyListGroupsRequest) (domainUser.MyListGroupsResponse, error)
@@ -37,7 +38,7 @@ func InitMcpUser(userService userToolService, resolver deviceResolver) *UserHand
 
 func (h *UserHandler) AddUserTools(mcpServer *server.MCPServer) {
 	tool := mcpg.NewTool("whatsapp_user",
-		mcpg.WithDescription("Look up WhatsApp users and this account: info, check (is the number on WhatsApp), business_profile, avatar, subscribe_presence, set_about (update profile About), set_push_name (change this account's display name), remove_avatar (delete this account's profile photo), my_privacy, my_groups (group summaries with optional participants), my_newsletters, my_contacts_detailed."),
+		mcpg.WithDescription("Look up WhatsApp users and this account: info, check (is the number on WhatsApp), business_profile, avatar, subscribe_presence, set_about (update profile About), set_push_name (change this account's display name), set_avatar (upload base64 profile image), remove_avatar (delete this account's profile photo), my_privacy, my_groups (group summaries with optional participants), my_newsletters, my_contacts_detailed."),
 		mcpg.WithTitleAnnotation("User and Account"),
 		mcpg.WithReadOnlyHintAnnotation(false),
 		mcpg.WithDestructiveHintAnnotation(true),
@@ -84,6 +85,21 @@ func (h *UserHandler) handleUser(ctx context.Context, request mcpg.CallToolReque
 			return mcpg.NewToolResultError(err.Error()), nil
 		}
 		return mcpg.NewToolResultText("Profile About updated"), nil
+	case "set_avatar":
+		_, upload, cleanup, err := mediaSource(request, "image")
+		if cleanup != nil {
+			defer cleanup()
+		}
+		if err != nil {
+			return mcpg.NewToolResultError(err.Error()), nil
+		}
+		if upload == nil {
+			return mcpg.NewToolResultError("content_base64 required"), nil
+		}
+		if err = h.userService.ChangeAvatar(ctx, domainUser.ChangeAvatarRequest{Avatar: upload}); err != nil {
+			return mcpg.NewToolResultError(err.Error()), nil
+		}
+		return mcpg.NewToolResultText("Profile photo updated"), nil
 	case "remove_avatar":
 		if err := h.userService.RemoveAvatar(ctx); err != nil {
 			return mcpg.NewToolResultError(err.Error()), nil

@@ -714,3 +714,50 @@ func groupInfoResponse(info *types.GroupInfo) domainGroup.GroupInfoResponse {
 		IsSuspended:            info.Suspended,
 	}
 }
+
+func (service serviceGroup) CommunityGroups(ctx context.Context, parent string) ([]domainGroup.CommunityGroup, error) {
+	if err := validations.ValidateCommunity(parent, "", false); err != nil {
+		return nil, err
+	}
+	client := whatsapp.ClientFromContext(ctx)
+	if client == nil {
+		return nil, pkgError.ErrWaCLI
+	}
+	jid, err := types.ParseJID(parent)
+	if err != nil {
+		return nil, err
+	}
+	groups, err := client.GetSubGroups(ctx, jid)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]domainGroup.CommunityGroup, 0, len(groups))
+	for _, g := range groups {
+		if g != nil {
+			result = append(result, domainGroup.CommunityGroup{JID: g.JID.String(), Name: g.Name, Default: g.IsDefaultSubGroup})
+		}
+	}
+	return result, nil
+}
+
+func (service serviceGroup) SetCommunityLink(ctx context.Context, parent, child string, link bool) error {
+	if err := validations.ValidateCommunity(parent, child, true); err != nil {
+		return err
+	}
+	client := whatsapp.ClientFromContext(ctx)
+	if client == nil {
+		return pkgError.ErrWaCLI
+	}
+	p, err := types.ParseJID(parent)
+	if err != nil {
+		return err
+	}
+	c, err := types.ParseJID(child)
+	if err != nil {
+		return err
+	}
+	if link {
+		return client.LinkGroup(ctx, p, c)
+	}
+	return client.UnlinkGroup(ctx, p, c)
+}

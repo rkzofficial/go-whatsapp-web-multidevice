@@ -27,6 +27,7 @@ type chatLookup interface {
 }
 
 type chatStore interface {
+	domainChatStorage.ArchiveReader
 	domainChatStorage.ContactLabelStore
 	GetMessageByIDChatAndDevice(deviceID, chatJID, id string) (*domainChatStorage.Message, error)
 	chatLookup

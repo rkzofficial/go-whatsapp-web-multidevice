@@ -24,7 +24,7 @@ func InitMcpGroup(groupService domainGroup.IGroupUsecase, resolver deviceResolve
 
 func (h *GroupHandler) AddGroupTools(mcpServer *server.MCPServer) {
 	tool := mcpg.NewTool("whatsapp_group",
-		mcpg.WithDescription("Manage WhatsApp groups: create, join_with_link, info_from_link (preview without joining), leave, info, participants (paged roster), add/remove/promote/demote participants, invite_link, set_name, set_topic, set_settings (announce, locked, member_add_mode, join_approval), set_photo (from URL), remove_photo, join_requests (paged), manage_join_requests."),
+		mcpg.WithDescription("Manage WhatsApp groups: community_groups, community_link, community_unlink, create, join_with_link, info_from_link (preview without joining), leave, info, participants (paged roster), add/remove/promote/demote participants, invite_link, set_name, set_topic, set_settings (announce, locked, member_add_mode, join_approval), set_photo (from URL), remove_photo, join_requests (paged), manage_join_requests."),
 		mcpg.WithTitleAnnotation("Group Management"),
 		mcpg.WithReadOnlyHintAnnotation(false),
 		mcpg.WithDestructiveHintAnnotation(true),
@@ -50,6 +50,19 @@ func (h *GroupHandler) handleGroup(ctx context.Context, request mcpg.CallToolReq
 	participants := trimAll(request.GetStringSlice("participants", nil))
 
 	switch action {
+	case "community_groups":
+		groups, err := h.groupService.CommunityGroups(ctx, request.GetString("community_id", ""))
+		if err != nil {
+			return mcpg.NewToolResultError(err.Error()), nil
+		}
+		return mcpg.NewToolResultStructuredOnly(map[string]any{"groups": groups}), nil
+	case "community_link", "community_unlink":
+		parent := request.GetString("community_id", "")
+		link := action == "community_link"
+		if err := h.groupService.SetCommunityLink(ctx, parent, request.GetString("group_id", ""), link); err != nil {
+			return mcpg.NewToolResultError(err.Error()), nil
+		}
+		return mcpg.NewToolResultStructuredOnly(map[string]any{"community_id": parent, "group_id": groupID, "linked": link}), nil
 	case "create":
 		title := strings.TrimSpace(request.GetString("title", ""))
 		newGroupID, err := h.groupService.CreateGroup(ctx, domainGroup.CreateGroupRequest{

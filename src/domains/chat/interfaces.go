@@ -7,6 +7,9 @@ import (
 
 // IChatUsecase defines the interface for chat-related operations
 type IChatUsecase interface {
+	StoredPolls(context.Context, ArchiveQuery) ([]StoredPoll, error)
+	StoredEdits(context.Context, ArchiveQuery) ([]StoredEdit, error)
+	ObservedLists(context.Context, ArchiveQuery) ([]ListObservation, error)
 	ChangeContactLabel(context.Context, LabelRequest) error
 	ContactLabels(context.Context, LabelQuery) (pagination.Page[ContactLabel], error)
 	BackfillHistory(context.Context, BackfillRequest) ([]BackfillResult, error)

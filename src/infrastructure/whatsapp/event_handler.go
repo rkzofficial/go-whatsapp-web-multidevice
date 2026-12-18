@@ -84,6 +84,12 @@ func handleClientEvent(ctx context.Context, instance *DeviceInstance, client *wh
 		handleMediaRetry(ctx, client, evt)
 	case *events.Receipt:
 		handleReceipt(ctx, evt, device.JID(), client)
+	case *events.LabelEdit, *events.LabelAssociationChat, *events.LabelAssociationMessage:
+		if item, ok := listObservation(evt); ok && chatStorageRepo != nil && device.JID() != "" {
+			if err := chatStorageRepo.ObserveList(ctx, device.JID(), item); err != nil {
+				logrus.WithError(err).Warn("Could not store WhatsApp list observation")
+			}
+		}
 	case *events.Star:
 		if chatStorageRepo != nil && evt.Action != nil && evt.Action.Starred != nil && device.JID() != "" {
 			jid := NormalizeJIDFromLID(ctx, evt.ChatJID, client).ToNonAD().String()

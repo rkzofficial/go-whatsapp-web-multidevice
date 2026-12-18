@@ -106,10 +106,11 @@ const scheduleSchema = `{
 
 const messageSchema = `{
   "type": "object",
-  "required": ["action", "phone", "message_id"],
+  "required": ["action", "phone"],
   "properties": {
-    "action": {"type": "string", "enum": ["react","poll_vote","edit","revoke","delete","mark_read","mark_played","star","unstar","pin","unpin","download_media"], "description": "Operation on an existing message. revoke = delete for everyone (destructive); delete = delete for me only; mark_played sends the played receipt for an incoming audio message; pin/unpin requests a change for everyone in the chat"},
+    "action": {"type": "string", "enum": ["react","poll_vote","edit","revoke","delete","mark_read","mark_played","star","unstar","pin","unpin","download_media","download_media_batch"], "description": "Operation on an existing message. revoke = delete for everyone (destructive); delete = delete for me only; mark_played sends the played receipt for an incoming audio message; pin/unpin requests a change for everyone in the chat"},
     "phone": {"type": "string", "description": "Phone number or group JID of the chat containing the message"},
+    "message_ids":{"type":"array","items":{"type":"string","minLength":1},"minItems":1,"maxItems":25,"uniqueItems":true,"description":"download_media_batch: selected IDs in one chat, saved on server sequentially. Get IDs via get_messages with media_only=true."},
     "message_id": {"type": "string", "description": "The WhatsApp message ID"},
     "return": {"type": "string", "enum": ["path","content","chunk","transfer"], "default": "path", "description": "download_media: path on server, content for inline media up to 5 MiB, transfer for a single-use binary GET, or chunk for larger files. For chunk, decode each base64 part separately and concatenate in order. Repeat with next_cursor as cursor until absent."},
     "cursor": {"type":"string","minLength":1,"description":"download_media with return=chunk only. Omit on first request. Repeat with the same device, phone and message_id."},
@@ -122,6 +123,7 @@ const messageSchema = `{
     "duration": {"type": "integer", "enum": [86400, 604800, 2592000], "description": "action=pin: requested pin duration in seconds (24h, 7d or 30d); default 7 days"}
   },
   "allOf": [
+    {"if":{"properties":{"action":{"const":"download_media_batch"}}},"then":{"required":["message_ids"]},"else":{"required":["message_id"]}},
     {"if": {"properties": {"action": {"const": "poll_vote"}}}, "then": {"required": ["options"]}},
     {"if": {"properties": {"action": {"const": "edit"}}}, "then": {"required": ["message"]}}
   ]
@@ -131,18 +133,19 @@ const chatSchema = `{
   "type": "object",
   "required": ["action"],
   "properties": {
-    "action": {"type": "string", "enum": ["list_chats","list_contacts","contact_labels","set_alias","remove_alias","add_tag","remove_tag","get_messages","search_messages","message_context","export_messages","history_plan","history_gaps","history_coverage","list_calls","mute","unmute","delete","archive","pin","read","set_disappearing","request_history","backfill_history"], "description": "Chat/contact query or chat setting. request_history asks the phone for older messages, anchored at before_message_id or the oldest stored message; they arrive asynchronously via history sync"},
+    "action": {"type": "string", "enum": ["lists","list_members","message_edits","list_polls","poll_info","list_chats","list_contacts","contact_labels","set_alias","remove_alias","add_tag","remove_tag","get_messages","search_messages","message_context","export_messages","history_plan","history_gaps","history_coverage","list_calls","mute","unmute","delete","archive","pin","read","set_disappearing","request_history","backfill_history"], "description": "Chat/contact query or chat setting. request_history asks the phone for older messages, anchored at before_message_id or the oldest stored message; they arrive asynchronously via history sync"},
     "device_id": {"type": "string", "description": "Act as this device instead of the connection default"},
     "chat_jid": {"type": "string", "description": "Required for message_context, export_messages, history_coverage, mute, unmute. Optional for list_calls. get_messages/delete/archive/pin/read/set_disappearing/request_history: chat JID (e.g. 628@s.whatsapp.net or group@g.us)"},
     "limit": {"type": "integer", "minimum": 0, "maximum": 100, "description": "list_chats/get_messages: rows per page, 1-100 (default 25). list_contacts: rows per page; omit or 0 returns all contacts"},
     "offset": {"type": "integer", "minimum": 0, "default": 0, "description": "list_chats/list_contacts/get_messages: rows to skip"},
     "search": {"type": "string", "description": "list_contacts: match name or JID before pagination. list_chats/history_plan: filter by chat name; get_messages: filter text in a chat. search_messages: literal substring (optional with starred_only or forwarded_only) across chats, omit chat_jid. Supports the same time, direction, media and pagination filters"},
+    "label_id":{"type":"string","minLength":1,"description":"list_members: exact WhatsApp List ID from lists. Only observed explicit memberships are available."},
     "label":{"type":"string","minLength":1,"maxLength":128,"description":"set_alias, add_tag, remove_tag: local alias or tag for chat_jid. contact_labels supports optional search and chat_jid filters."},
     "starred_only":{"type":"boolean","description":"Only messages known to be starred. Older rows may have no star information."},
     "forwarded_only":{"type":"boolean","description":"Only messages with a recorded forwarding flag or score."},
     "sender_jid":{"type":"string","minLength":1,"description":"Exact stored sender JID for get_messages, search_messages or export_messages."},
     "message_type":{"type":"string","enum":["text","image","audio","ptt","video","document","sticker","call"],"description":"Filter stored message type for get_messages, search_messages or export_messages."},
-    "message_id":{"type":"string","minLength":1,"description":"message_context anchor in this chat. Set before and after to 0 for just that message."},
+    "message_id":{"type":"string","minLength":1,"description":"poll_info, message_edits or message_context anchor in this chat. Set before and after to 0 for just that message."},
     "before":{"type":"integer","minimum":0,"maximum":100,"default":5,"description":"message_context rows before anchor"},
     "after":{"type":"integer","minimum":0,"maximum":100,"default":5,"description":"message_context rows after anchor"},
     "mute_seconds":{"type":"integer","minimum":0,"maximum":9223372036,"description":"Required for mute. 0 means forever. Use unmute to cancel."},
@@ -165,10 +168,11 @@ const chatSchema = `{
   "allOf": [
     {"if": {"properties": {"action": {"enum": ["get_messages","export_messages","history_gaps","history_coverage","unmute","remove_alias","delete"]}}}, "then": {"required": ["chat_jid"]}},
     {"if":{"properties":{"action":{"enum":["set_alias","add_tag","remove_tag"]}}},"then":{"required":["chat_jid","label"]}},
-    {"if":{"properties":{"action":{"const":"message_context"}}},"then":{"required":["chat_jid","message_id"]}},
+    {"if":{"properties":{"action":{"const":"list_members"}}},"then":{"required":["label_id"]}},
+    {"if":{"properties":{"action":{"enum":["message_context","message_edits","poll_info"]}}},"then":{"required":["chat_jid","message_id"]}},
     {"if":{"properties":{"action":{"const":"mute"}}},"then":{"required":["chat_jid","mute_seconds"]}},
     {"if":{"properties":{"action":{"const":"search_messages"}}},"then":{"anyOf":[{"required":["search"]},{"required":["starred_only"],"properties":{"starred_only":{"const":true}}},{"required":["forwarded_only"],"properties":{"forwarded_only":{"const":true}}}],"not":{"required":["chat_jid"]},"properties":{"search":{"minLength":1,"maxLength":512}}}},
- {"if": {"properties": {"action": {"enum": ["history_plan","history_gaps","list_chats","list_calls","get_messages","search_messages","export_messages"]}}}, "then": {"properties": {"limit": {"minimum": 1}}}},
+ {"if": {"properties": {"action": {"enum": ["lists","list_members","message_edits","list_polls","history_plan","history_gaps","list_chats","list_calls","get_messages","search_messages","export_messages"]}}}, "then": {"properties": {"limit": {"minimum": 1}}}},
     {"if": {"properties": {"action": {"const": "archive"}}},      "then": {"required": ["chat_jid", "archived"]}},
     {"if": {"properties": {"action": {"const": "pin"}}},          "then": {"required": ["chat_jid", "pinned"]}},
     {"if": {"properties": {"action": {"const": "read"}}},         "then": {"required": ["chat_jid", "read"]}},
@@ -182,10 +186,11 @@ const groupSchema = `{
   "type": "object",
   "required": ["action"],
   "properties": {
-    "action": {"type": "string", "enum": ["create","join_with_link","info_from_link","leave","info","participants","add_participants","remove_participants","promote","demote","invite_link","set_name","set_topic","set_settings","set_photo","remove_photo","join_requests","manage_join_requests"], "description": "Group operation. info_from_link previews a group from its invite link without joining"},
+    "action": {"type": "string", "enum": ["community_groups","community_link","community_unlink","create","join_with_link","info_from_link","leave","info","participants","add_participants","remove_participants","promote","demote","invite_link","set_name","set_topic","set_settings","set_photo","remove_photo","join_requests","manage_join_requests"], "description": "Group operation. info_from_link previews a group from its invite link without joining"},
     "device_id": {"type": "string", "description": "Act as this device instead of the connection default"},
     "limit": {"type": "integer", "minimum": 0, "maximum": 100, "description": "participants / join_requests: rows per page; omit or 0 returns all"},
     "offset": {"type": "integer", "minimum": 0, "default": 0, "description": "participants / join_requests: rows to skip"},
+    "community_id":{"type":"string","description":"Parent community JID ending @g.us. For link/unlink supply a distinct full subgroup JID in group_id."},
     "group_id": {"type": "string", "description": "Group JID or numeric ID (all actions except create/join_with_link/info_from_link)"},
     "title": {"type": "string", "description": "create: group subject"},
     "participants": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1, "description": "create / add_participants / remove_participants / promote / demote / manage_join_requests: phone numbers without suffix"},
@@ -203,6 +208,8 @@ const groupSchema = `{
   "allOf": [
     {"if": {"properties": {"action": {"const": "create"}}},         "then": {"required": ["title", "participants"]}},
     {"if": {"properties": {"action": {"enum": ["join_with_link","info_from_link"]}}}, "then": {"required": ["invite_link"]}},
+    {"if":{"properties":{"action":{"const":"community_groups"}}},"then":{"required":["community_id"]}},
+    {"if":{"properties":{"action":{"enum":["community_link","community_unlink"]}}},"then":{"required":["community_id","group_id"]}},
     {"if": {"properties": {"action": {"enum": ["leave","info","participants","invite_link","join_requests","remove_photo"]}}}, "then": {"required": ["group_id"]}},
     {"if": {"properties": {"action": {"enum": ["add_participants","remove_participants","promote","demote"]}}}, "then": {"required": ["group_id", "participants"]}},
     {"if": {"properties": {"action": {"const": "set_name"}}},  "then": {"required": ["group_id", "name"]}},
@@ -262,13 +269,15 @@ const userSchema = `{
   "type": "object",
   "required": ["action"],
   "properties": {
-    "action": {"type": "string", "enum": ["info","check","business_profile","avatar","subscribe_presence","set_about","set_push_name","remove_avatar","my_privacy","my_groups","my_newsletters","my_contacts_detailed"], "description": "check looks up a phone number. subscribe_presence receives this user's online/offline events while this account is available. Set WHATSAPP_PRESENCE_ON_CONNECT=available or call whatsapp_send with type=presence and presence=available at runtime. set_push_name changes this account's display name. remove_avatar deletes this account's profile photo. my_* reads this account's own data."},
+    "action": {"type": "string", "enum": ["info","check","business_profile","avatar","subscribe_presence","set_about","set_push_name","set_avatar","remove_avatar","my_privacy","my_groups","my_newsletters","my_contacts_detailed"], "description": "check looks up a phone number. subscribe_presence receives this user's online/offline events while this account is available. Set WHATSAPP_PRESENCE_ON_CONNECT=available or call whatsapp_send with type=presence and presence=available at runtime. set_push_name changes this account's display name. remove_avatar deletes this account's profile photo. my_* reads this account's own data."},
     "device_id": {"type": "string", "description": "Act as this device instead of the connection default"},
     "participants": {"type": "boolean", "default": false, "description": "my_groups: include members of each returned group without display_name. Use limit to bound the number of groups."},
     "search": {"type": "string", "description": "my_groups: match a substring of the group name or JID (case-insensitive)"},
     "limit": {"type": "integer", "minimum": 0, "maximum": 100, "description": "my_groups/my_newsletters/my_contacts_detailed: rows per page; omit or 0 returns all"},
     "offset": {"type": "integer", "minimum": 0, "default": 0, "description": "my_groups/my_newsletters/my_contacts_detailed: rows to skip"},
     "phone": {"type": "string", "description": "User phone number or JID. check accepts an international number of up to 15 digits or its @s.whatsapp.net JID. avatar also accepts a group JID."},
+    "content_base64":{"type":"string","minLength":1,"description":"set_avatar: profile image bytes in base64"},
+    "filename":{"type":"string","description":"set_avatar: optional image filename"},
     "is_preview": {"type": "boolean", "description": "avatar: return the low-resolution preview (default false)"},
     "is_community": {"type": "boolean", "description": "avatar: phone is a community group JID (default false)"},
     "about": {"type": "string", "minLength": 1, "maxLength": 139, "description": "set_about: profile About text"},
@@ -276,6 +285,7 @@ const userSchema = `{
   },
   "allOf": [
     {"if": {"properties": {"action": {"enum": ["info","check","business_profile","avatar","subscribe_presence"]}}}, "then": {"required": ["phone"]}},
+    {"if":{"properties":{"action":{"const":"set_avatar"}}},"then":{"required":["content_base64"]}},
     {"if": {"properties": {"action": {"const": "set_about"}}}, "then": {"required": ["about"]}},
     {"if": {"properties": {"action": {"const": "set_push_name"}}}, "then": {"required": ["push_name"]}}
   ]
