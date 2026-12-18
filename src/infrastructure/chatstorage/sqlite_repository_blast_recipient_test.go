@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	domain "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/chatstorage"
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/pkg/sqlite"
 	"github.com/stretchr/testify/require"
 )
@@ -55,9 +54,10 @@ func TestBlastResolvedRecipientUpgrade(t *testing.T) {
 	createTestBlast(t, r, "a", "acct", "one", now, 3)
 	for i, id := range []string{"first", "alias"} {
 		claimTestBlast(t, r, "a", "one", id, now, i+2)
-		require.NoError(t, r.StoreSentMessage(t.Context(), &domain.Message{
-			ID: id, DeviceID: "acct", ChatJID: target, IsFromMe: true, Content: "hello", Timestamp: now,
-		}))
+		// Use only columns present in version 62.
+		_, err = conn.Exec(`INSERT INTO messages(id,chat_jid,device_id,sender,content,timestamp,is_from_me,media_type,filename,url)
+ VALUES(?,?,'acct','acct','hello',?,TRUE,'','','')`, id, target, formatMessageTime(now))
+		require.NoError(t, err)
 		require.NoError(t, r.FinishBlastRecipient("a", "one", id, "sent", "", now))
 		now = now.Add(2 * time.Second)
 	}

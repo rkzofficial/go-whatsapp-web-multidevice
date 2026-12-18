@@ -18,20 +18,21 @@ type ListChatsResponse struct {
 }
 
 type GetChatMessagesRequest struct {
-	SenderJID     string  `json:"-" query:"-" form:"-"`
-	MessageType   string  `json:"-" query:"-" form:"-"`
-	OldestFirst   bool    `json:"-" query:"-" form:"-"`
-	AnchorID      string  `json:"-" query:"-" form:"-"`
-	Before, After int     `json:"-" query:"-" form:"-"`
-	AcrossChats   bool    `json:"-" query:"-" form:"-"`
-	ChatJID       string  `json:"chat_jid" uri:"chat_jid"`
-	Limit         int     `json:"limit" query:"limit"`
-	Offset        int     `json:"offset" query:"offset"`
-	StartTime     *string `json:"start_time" query:"start_time"`
-	EndTime       *string `json:"end_time" query:"end_time"`
-	MediaOnly     bool    `json:"media_only" query:"media_only"`
-	IsFromMe      *bool   `json:"is_from_me" query:"is_from_me"`
-	Search        string  `json:"search" query:"search"`
+	StarredOnly, ForwardedOnly bool    `json:"-" form:"-" query:"-"`
+	SenderJID                  string  `json:"-" query:"-" form:"-"`
+	MessageType                string  `json:"-" query:"-" form:"-"`
+	OldestFirst                bool    `json:"-" query:"-" form:"-"`
+	AnchorID                   string  `json:"-" query:"-" form:"-"`
+	Before, After              int     `json:"-" query:"-" form:"-"`
+	AcrossChats                bool    `json:"-" query:"-" form:"-"`
+	ChatJID                    string  `json:"chat_jid" uri:"chat_jid"`
+	Limit                      int     `json:"limit" query:"limit"`
+	Offset                     int     `json:"offset" query:"offset"`
+	StartTime                  *string `json:"start_time" query:"start_time"`
+	EndTime                    *string `json:"end_time" query:"end_time"`
+	MediaOnly                  bool    `json:"media_only" query:"media_only"`
+	IsFromMe                   *bool   `json:"is_from_me" query:"is_from_me"`
+	Search                     string  `json:"search" query:"search"`
 }
 
 type GetChatMessagesResponse struct {
@@ -64,6 +65,8 @@ type ChatInfo struct {
 }
 
 type MessageInfo struct {
+	Starred           *bool          `json:"starred,omitempty"`
+	Forwarded         *bool          `json:"forwarded,omitempty"`
 	ID                string         `json:"id"`
 	ChatJID           string         `json:"chat_jid"`
 	SenderJID         string         `json:"sender_jid"`

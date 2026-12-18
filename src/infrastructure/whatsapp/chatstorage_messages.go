@@ -75,6 +75,10 @@ func messageMetadata(message *domainChatStorage.Message, msg *waE2E.Message) {
 	message.MediaType, message.Filename, message.URL, message.DirectPath, message.MediaKey,
 		message.FileSHA256, message.FileEncSHA256, message.FileLength = utils.ExtractMediaInfo(msg)
 	message.ContextMetadata = utils.ExtractContextMetadata(msg)
+	if ci := utils.ExtractContextInfo(utils.UnwrapMessage(msg)); ci != nil && (ci.IsForwarded != nil || ci.GetForwardingScore() > 0) {
+		forwarded := ci.GetIsForwarded() || ci.GetForwardingScore() > 0
+		message.Forwarded = &forwarded
+	}
 	poll, version := utils.ExtractPollCreationMessage(msg)
 	if poll == nil {
 		return

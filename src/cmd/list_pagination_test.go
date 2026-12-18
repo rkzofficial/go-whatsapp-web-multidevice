@@ -59,6 +59,10 @@ func newPaginationTestApp(t *testing.T) *fiber.App {
 				Sender: pageTestJID(0), Timestamp: stamp, Content: "invoice"}
 			if i%2 == 0 {
 				message.MediaType = "image"
+				if i == 2 {
+					message.Starred = new(true)
+					message.Forwarded = new(true)
+				}
 			}
 			if i == 0 {
 				message.Content = "unrelated"
@@ -238,6 +242,8 @@ func TestMuseArchive(t *testing.T) {
 	checkListPage(t, page, "id", []string{"office-24", "office-22"}, 2, 0, 12)
 	page = call("office", `{"action":"search_messages","search":"invoice","sender_jid":"12025550001"}`, false)
 	checkListPage(t, page, "id", nil, 25, 0, 0)
+	flags := call("office", `{"action":"search_messages","starred_only":true,"forwarded_only":true}`, false)
+	checkListPage(t, flags, "id", []string{"office-02"}, 25, 0, 1)
 	coverage := call("sales", `{"action":"history_coverage","chat_jid":"12025550000"}`, false)
 	require.Equal(t, "sales-00", coverage["oldest_id"])
 	require.Equal(t, "sales-01", coverage["newest_id"])

@@ -486,5 +486,7 @@ func (r *SQLRepository) getMigrations() []string {
 		// Migration 64: A slot's creation time is part of its Blast retry identity.
 		// Keep its exact instant even when the server switches SQLite drivers.
 		updateDeviceCreationTime,
+		// Migration 65: old rows have unknown flags until observed.
+		archiveFlagMigration,
 	}
 }

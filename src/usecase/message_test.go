@@ -293,6 +293,9 @@ func TestStarAndDeleteUseStoredMessageIdentity(t *testing.T) {
 				require.NoError(t, service.StarMessage(ctx, domainMessage.StarRequest{
 					Phone: tc.chat, MessageID: tc.id, IsStarred: starred,
 				}))
+				row, err := repo.GetMessageByIDChatAndDevice(device, tc.chat, tc.id)
+				require.NoError(t, err)
+				require.Equal(t, &starred, row.Starred)
 			}
 			require.NoError(t, service.DeleteMessage(ctx, domainMessage.DeleteRequest{Phone: tc.chat, MessageID: tc.id}))
 			require.Len(t, mutations, 3)

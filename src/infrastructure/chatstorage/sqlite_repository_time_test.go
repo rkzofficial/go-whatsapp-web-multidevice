@@ -163,8 +163,8 @@ func TestMixedOffsetMessageTimestamps(t *testing.T) {
 		"old-history": "2026-11-18 15:30:00.000000001+05:30",
 		"old-live":    "2026-11-18 05:00:00.000000003 -0500 EST",
 	} {
-		require.NoError(t, repo.StoreMessage(message(id, base)))
-		_, err := db.Exec("UPDATE messages SET timestamp = ? WHERE id = ?", raw, id)
+		_, err := db.Exec(`INSERT INTO messages(id,chat_jid,device_id,sender,content,media_type,filename,url,timestamp)
+ VALUES(?, ?, ?, ?, 'hello','','','',?)`, id, chat, device, chat, raw)
 		require.NoError(t, err)
 	}
 	require.NoError(t, repo.InitializeSchema())

@@ -38,6 +38,7 @@ type messageLookup interface {
 }
 
 type messageStore interface {
+	domainChatStorage.StarStore
 	messageLookup
 	GetPollDefinition(deviceID, chatJID, pollMessageID string) (*domainChatStorage.PollDefinition, error)
 	domainChatStorage.MessageEventStore
@@ -883,7 +884,7 @@ func (service serviceMessage) StarMessage(ctx context.Context, request domainMes
 	if err != nil {
 		return err
 	}
-	key, _, err := service.storedMessageKey(ctx, client, request.Phone, chatJID, request.MessageID)
+	key, stored, err := service.storedMessageKey(ctx, client, request.Phone, chatJID, request.MessageID)
 	if err != nil {
 		return err
 	}
@@ -894,7 +895,14 @@ func (service serviceMessage) StarMessage(ctx context.Context, request domainMes
 	if participant := key.GetParticipant(); participant != "" {
 		sender = utils.FormatJID(participant)
 	}
-	return service.sendAppState(ctx, client, appstate.BuildStar(chat, sender, request.MessageID, key.GetFromMe(), request.IsStarred))
+	if err = service.sendAppState(ctx, client, appstate.BuildStar(chat, sender, request.MessageID, key.GetFromMe(), request.IsStarred)); err != nil {
+		return err
+	}
+	// WhatsApp already accepted the action. Do not report a failed send on a local write failure.
+	if err = service.chatStorageRepo.SetMessageStar(ctx, stored.DeviceID, stored.ChatJID, stored.ID, request.IsStarred, time.Now()); err != nil {
+		logrus.WithError(err).Warn("Could not store acknowledged star change")
+	}
+	return nil
 }
 
 // storedMessageKey resolves a pin, star or delete-for-me against the same device,

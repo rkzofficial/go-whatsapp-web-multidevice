@@ -171,8 +171,10 @@ func (service serviceChat) GetChatMessages(ctx context.Context, request domainCh
 	}
 	// Create message filter from request
 	filter := &domainChatStorage.MessageFilter{
-		AcrossChats: request.AcrossChats,
-		SenderJID:   request.SenderJID, MessageType: request.MessageType, OldestFirst: request.OldestFirst,
+		AcrossChats:   request.AcrossChats,
+		StarredOnly:   request.StarredOnly,
+		ForwardedOnly: request.ForwardedOnly,
+		SenderJID:     request.SenderJID, MessageType: request.MessageType, OldestFirst: request.OldestFirst,
 		AnchorID: request.AnchorID, Before: request.Before, After: request.After,
 		DeviceID:  deviceID,
 		Search:    request.Search,
@@ -233,6 +235,8 @@ func (service serviceChat) GetChatMessages(ctx context.Context, request domainCh
 	for _, message := range messages {
 		messageInfo := domainChat.MessageInfo{
 			ID:                message.ID,
+			Starred:           message.Starred,
+			Forwarded:         message.Forwarded,
 			ChatJID:           message.ChatJID,
 			SenderJID:         message.Sender,
 			SenderDisplayName: senderDisplayNameCache.Resolve(ctx, message.Sender, message.IsFromMe, ""),

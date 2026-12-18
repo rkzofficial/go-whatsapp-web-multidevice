@@ -19,6 +19,8 @@ type Chat struct {
 
 // Message represents a WhatsApp message
 type Message struct {
+	Starred          *bool      `db:"starred"`
+	Forwarded        *bool      `db:"forwarded"`
 	ID               string     `db:"id"`
 	ChatJID          string     `db:"chat_jid"`
 	DeviceID         string     `db:"device_id"`
@@ -224,21 +226,22 @@ type DeviceWebhookConfig struct {
 
 // MessageFilter represents query filters for messages
 type MessageFilter struct {
-	SenderJID     string
-	MessageType   string
-	OldestFirst   bool
-	AnchorID      string
-	Before, After int
-	AcrossChats   bool
-	Search        string
-	DeviceID      string
-	ChatJID       string
-	Limit         int
-	Offset        int
-	StartTime     *time.Time
-	EndTime       *time.Time
-	MediaOnly     bool
-	IsFromMe      *bool
+	StarredOnly, ForwardedOnly bool
+	SenderJID                  string
+	MessageType                string
+	OldestFirst                bool
+	AnchorID                   string
+	Before, After              int
+	AcrossChats                bool
+	Search                     string
+	DeviceID                   string
+	ChatJID                    string
+	Limit                      int
+	Offset                     int
+	StartTime                  *time.Time
+	EndTime                    *time.Time
+	MediaOnly                  bool
+	IsFromMe                   *bool
 }
 
 // CallRecordFilter represents query filters for stored call records

@@ -138,6 +138,7 @@ func processConversationMessages(ctx context.Context, data *waHistorySync.Histor
 				ID: messageID, ChatJID: chatJID, DeviceID: deviceID, Sender: sender, Timestamp: timestamp,
 				IsFromMe: isFromMe, Content: utils.ExtractMessageTextFromProto(msg.GetMessage()),
 			}
+			message.Starred = msg.Starred
 			messageMetadata(message, msg.GetMessage())
 			if message.Content == "" && message.MediaType == "" {
 				continue

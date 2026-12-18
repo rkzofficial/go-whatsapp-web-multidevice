@@ -73,7 +73,7 @@ func (r *SQLRepository) StoreSentMessage(ctx context.Context, message *domainCha
 }
 
 const messageInsert = "INSERT INTO messages (" + messageColumns + ", created_at, updated_at) VALUES "
-const messageValues = "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+const messageValues = "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 
 // A delayed acknowledgement may fill in metadata but must preserve edits.
 // In PostgreSQL a conflict can wait for an edit committed after the query's
@@ -104,7 +104,9 @@ func (r *SQLRepository) messageUpsertSQL(rows int, preserveEdits bool) statement
 		media_key = excluded.media_key, file_sha256 = excluded.file_sha256,
 		file_enc_sha256 = excluded.file_enc_sha256, file_length = excluded.file_length,
 		referral_metadata = excluded.referral_metadata,
-		context_metadata = COALESCE(NULLIF(excluded.context_metadata, ''), messages.context_metadata, ''),
+		starred = COALESCE(messages.starred, excluded.starred),
+        forwarded = COALESCE(messages.forwarded, excluded.forwarded),
+        context_metadata = COALESCE(NULLIF(excluded.context_metadata, ''), messages.context_metadata, ''),
 		updated_at = excluded.updated_at
 	WHERE messages.is_from_me = excluded.is_from_me
 	  AND (messages.is_from_me OR (messages.sender <> '' AND messages.sender = excluded.sender))
@@ -116,7 +118,7 @@ func messageArgs(m *domainChatStorage.Message, now time.Time) []any {
 	return []any{
 		m.ID, m.ChatJID, m.DeviceID, m.Sender, m.Content, formatMessageTime(m.Timestamp), m.IsFromMe,
 		m.MediaType, m.CallMetadata, m.Filename, m.URL, m.DirectPath, m.MediaKey, m.FileSHA256,
-		m.FileEncSHA256, m.FileLength, m.ReferralMetadata, m.ContextMetadata, now, now,
+		m.FileEncSHA256, m.FileLength, m.ReferralMetadata, m.ContextMetadata, m.Starred, m.Forwarded, now, now,
 	}
 }
 
@@ -284,23 +286,31 @@ func (r *SQLRepository) filteredMessagesQuery(filter *domainChatStorage.MessageF
 	}
 	parts := []sqlTemplate{"SELECT ", projection, " FROM messages WHERE device_id = ?"}
 	args := []any{filter.DeviceID}
+	if filter.StarredOnly {
+		parts = append(parts, " AND starred = TRUE")
+	}
+	if filter.ForwardedOnly {
+		parts = append(parts, " AND forwarded = TRUE")
+	}
 	if filter.AcrossChats {
-		if filter.ChatJID != "" || strings.TrimSpace(filter.Search) == "" || filter.Limit < 1 || filter.Limit > 100 {
+		if filter.ChatJID != "" || (strings.TrimSpace(filter.Search) == "" && !filter.StarredOnly && !filter.ForwardedOnly) || filter.Limit < 1 || filter.Limit > 100 {
 			return "", nil, fmt.Errorf("invalid cross-chat search")
 		}
-		if r.fts5 {
-			if phrase := trigramPhrase(filter.Search); phrase != "" {
-				parts = append(parts, " AND rowid IN (SELECT rowid FROM muse_search_v1 WHERE muse_search_v1 MATCH ?)")
-				args = append(args, phrase)
+		if filter.Search != "" {
+			if r.fts5 {
+				if phrase := trigramPhrase(filter.Search); phrase != "" {
+					parts = append(parts, " AND rowid IN (SELECT rowid FROM muse_search_v1 WHERE muse_search_v1 MATCH ?)")
+					args = append(args, phrase)
+				}
 			}
+			// Match literal text, including SQL wildcard characters.
+			if r.postgres {
+				parts = append(parts, " AND strpos(lower(content), lower(?)) > 0")
+			} else {
+				parts = append(parts, " AND instr(lower(content), lower(?)) > 0")
+			}
+			args = append(args, filter.Search)
 		}
-		// Match literal text, including SQL wildcard characters.
-		if r.postgres {
-			parts = append(parts, " AND strpos(lower(content), lower(?)) > 0")
-		} else {
-			parts = append(parts, " AND instr(lower(content), lower(?)) > 0")
-		}
-		args = append(args, filter.Search)
 	} else {
 		parts = append(parts, " AND chat_jid = ?")
 		args = append(args, filter.ChatJID)
@@ -511,7 +521,7 @@ func (r *SQLRepository) DeleteMessageByDevice(deviceID, id, chatJID string) erro
 // Device-scoped list queries share scanMessage's column order.
 const messageColumns = `id, chat_jid, device_id, sender, content, timestamp, is_from_me,
 	media_type, call_metadata, filename, url, direct_path, media_key, file_sha256,
-	file_enc_sha256, file_length, referral_metadata, context_metadata`
+	file_enc_sha256, file_length, referral_metadata, context_metadata, starred, forwarded`
 
 func (r *SQLRepository) messageProjection() sqlTemplate {
 	return messageColumns + ", " + r.timeProjection("created_at") + ", " + r.timeProjection("updated_at")
@@ -525,7 +535,7 @@ func (r *SQLRepository) scanMessage(scanner interface{ Scan(...any) error }) (*d
 		&message.ID, &message.ChatJID, &message.DeviceID, &message.Sender, &message.Content,
 		scanTime(&message.Timestamp), &message.IsFromMe, &message.MediaType, &message.CallMetadata, &message.Filename,
 		&message.URL, &message.DirectPath, &message.MediaKey, &message.FileSHA256, &message.FileEncSHA256,
-		&message.FileLength, &message.ReferralMetadata, &contextMetadata, scanTime(&message.CreatedAt), scanTime(&message.UpdatedAt),
+		&message.FileLength, &message.ReferralMetadata, &contextMetadata, &message.Starred, &message.Forwarded, scanTime(&message.CreatedAt), scanTime(&message.UpdatedAt),
 	)
 	message.ContextMetadata = contextMetadata.String
 	return message, err

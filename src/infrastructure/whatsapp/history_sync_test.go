@@ -204,7 +204,8 @@ func TestProcessHistorySyncRoutesOnDemandToConversationMessages(t *testing.T) {
 					FromMe:    proto.Bool(false),
 					ID:        proto.String("older-msg-1"),
 				},
-				Message:          &waE2E.Message{Conversation: proto.String("an older message")},
+				Starred:          proto.Bool(true),
+				Message:          &waE2E.Message{ExtendedTextMessage: &waE2E.ExtendedTextMessage{Text: proto.String("an older message"), ContextInfo: &waE2E.ContextInfo{IsForwarded: proto.Bool(true)}}},
 				MessageTimestamp: &timestamp,
 			}}},
 		}},
@@ -220,6 +221,8 @@ func TestProcessHistorySyncRoutesOnDemandToConversationMessages(t *testing.T) {
 	if len(repo.lastBatch) != 1 || repo.lastBatch[0].ID != "older-msg-1" {
 		t.Fatalf("unexpected persisted batch: %+v", repo.lastBatch)
 	}
+	require.Equal(t, proto.Bool(true), repo.lastBatch[0].Starred)
+	require.Equal(t, proto.Bool(true), repo.lastBatch[0].Forwarded)
 }
 
 // TestProcessConversationMessagesOnDemandPreservesNewerChatMetadata pins the

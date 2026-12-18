@@ -80,7 +80,12 @@ type MediaUpdater interface {
 	UpdateMessageMedia(deviceID, chatJID, messageID string, media MessageMedia) error
 }
 
+type StarStore interface {
+	SetMessageStar(ctx context.Context, deviceID, chatJID, messageID string, starred bool, at time.Time) error
+}
+
 type IChatStorageRepository interface {
+	StarStore
 	BlastRepository
 	ScheduledSendRepository
 	MessageEventStore

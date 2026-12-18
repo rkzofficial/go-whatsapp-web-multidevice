@@ -84,6 +84,13 @@ func handleClientEvent(ctx context.Context, instance *DeviceInstance, client *wh
 		handleMediaRetry(ctx, client, evt)
 	case *events.Receipt:
 		handleReceipt(ctx, evt, device.JID(), client)
+	case *events.Star:
+		if chatStorageRepo != nil && evt.Action != nil && evt.Action.Starred != nil && device.JID() != "" {
+			jid := NormalizeJIDFromLID(ctx, evt.ChatJID, client).ToNonAD().String()
+			if err := chatStorageRepo.SetMessageStar(ctx, device.JID(), jid, evt.MessageID, evt.Action.GetStarred(), evt.Timestamp); err != nil {
+				logrus.WithError(err).Warn("Could not store linked-device star change")
+			}
+		}
 	case *events.Archive:
 		handleArchive(ctx, evt, chatStorageRepo, client)
 	case *events.Presence:

@@ -159,7 +159,9 @@ func (h *ChatHandler) handleChat(ctx context.Context, request mcpg.CallToolReque
 		sender := strings.TrimSpace(request.GetString("sender_jid", ""))
 		utils.SanitizePhone(&sender)
 		req := domainChat.GetChatMessagesRequest{
-			SenderJID: sender, MessageType: request.GetString("message_type", ""), OldestFirst: action == "export_messages",
+			StarredOnly:   request.GetBool("starred_only", false),
+			ForwardedOnly: request.GetBool("forwarded_only", false),
+			SenderJID:     sender, MessageType: request.GetString("message_type", ""), OldestFirst: action == "export_messages",
 			AcrossChats: action == "search_messages",
 			ChatJID:     chatJID,
 			Limit:       request.GetInt("limit", 0),
