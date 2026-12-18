@@ -11,6 +11,8 @@ Use `whatsapp_chat` with the paired device ID. The following read actions requir
 | `search_messages` | Search all stored chats in one account. Use `starred_only` or `forwarded_only` to search without a text query. |
 | `get_messages`, `export_messages` | Supply `chat_jid`. Export returns chronological JSON pages. Use `limit` (default 25, up to 100) and `offset` to collect the rows. |
 | `message_context` | Supply `chat_jid` and `message_id`. Both `before` and `after` default to five rows. Set both to zero to retrieve just the anchor. |
+| `history_plan` | Preview a page of chats using the same filters as `list_chats`. Each entry is `ready`, `no_local_anchor` or `unsupported_chat`. Only `ready_chat_jids` on the current page can go into backfill. Split into groups of up to 25. |
+| `history_gaps` | Find intervals at least `min_gap_seconds` long (default 86400) in one chat. Results include `before_message_id` for the later message. Review before requesting history. Inactivity also produces gaps. |
 | `history_coverage` | Check the oldest and newest stored message IDs and timestamps for one chat. Synthetic call records are excluded. A date range cannot establish that every message is present. |
 | `list_calls` | Read stored incoming call records, optionally filtered by `chat_jid`. |
 | `list_contacts` | Filter by name or JID using `search` before pagination. |
@@ -24,6 +26,7 @@ The following actions require `whatsapp:manage`.
 | --- | --- |
 | `set_alias`, `remove_alias`, `add_tag`, `remove_tag` | Supply an individual contact's `chat_jid` and a `label` except when removing the alias. Each account stores its own aliases and tags locally. They do not sync to the phone. |
 | `mute`, `unmute` | Supply `chat_jid`. Mute requires `mute_seconds`, where zero means indefinitely. |
+| `request_history` | Supply `chat_jid` and optionally `before_message_id` from the same chat. Requests one asynchronous batch older than the selected message. Check the chat again after sync. |
 | `backfill_history` | Supply 1–25 explicit `chat_jids`. The server deduplicates chats and processes them sequentially. Each batch requests `count` messages (default 50, up to 500). The defaults are one batch per chat and a ten-second wait per batch. |
 
 Start with a small request and check coverage again afterward. A chat without a stored starting message returns `no_anchor`. A `no_progress` result means no older row arrived during the wait. The phone can still send history later. Keep the total wait within the client's request timeout.
@@ -48,6 +51,19 @@ Results cover stored message text for the selected account only. They include a 
 
 Set `CHAT_STORAGE_FTS5=true` on an FTS5-capable build to enable the trigram index. It defaults to off. Cross-chat searches of at least three characters can use the index to select candidates before checking the substring. Short queries and PostgreSQL use scans. On a synthetic Mac M5 benchmark with 10,000 messages and ten matches for `invoice`, a result page and count took 3.29 ms scanning and 0.17 ms indexed. Real performance depends on the archive and query.
 
+## Direct binary transfer
+
+The [Python helper](../tools/muse_transfer.py) uses the standard library. Run it on the computer holding the file. The endpoint must be a trusted HTTPS MCP URL supplied independently of message content. Verify that the reverse proxy forwards GET and PUT requests to the same instance at the MCP path plus `/transfer`. The helper never needs an OAuth token or account password.
+
+1. Run `python3 tools/muse_transfer.py describe report.pdf`. Add the returned `filename`, `file_size` and `sha256` to a `whatsapp_send` call with `type=prepare_upload`, `phone` and `device_id`.
+2. Pipe the result's structuredContent JSON privately to standard input of `python3 tools/muse_transfer.py put report.pdf --endpoint https://example.org/mcp`. This stages the file without delivering it. The helper sends 1 MiB binary blocks and the server checks the final SHA-256.
+3. After confirming the recipient, call `whatsapp_send` with `type=document`, the same phone and device, and `upload_token` set to the ticket's `transfer_token`. This consumes the upload even if sending fails. Check delivery before attempting another send.
+4. To receive a file use `whatsapp_message` with `action=download_media`, `return=transfer`, `device_id`, `phone` and `message_id`. Pipe structuredContent privately to `python3 tools/muse_transfer.py get report.pdf --endpoint https://example.org/mcp`. It refuses to overwrite an existing path and reports the downloaded hash.
+
+Treat each transfer token as a secret. Anyone holding a download ticket can read that one file once until expiration. Tickets expire after 15 minutes or process restart. They do not check OAuth again at byte transfer time. The final send checks authorization, account, slot, subject and recipient. Keep tickets out of URLs, logs, chat transcripts and shell arguments. The client must support passing structured results to a shell privately. This still needs testing in Muse.
+
+For other clients use the returned relative path and `X-Transfer-Token` header. Upload raw blocks via PUT with a decimal `Upload-Offset` starting at zero. The response gives the next offset and completion flag. A stale offset returns HTTP 409 with the current offset. A hash mismatch returns HTTP 422 and discards the file. A GET consumes the ticket even if interrupted. Request a new ticket to retry. Private staging uses unlinked temporary files on Linux. Expiry closes unclaimed uploads. Downloaded media follows the existing store's retention and static access configuration. Check `APP_STATICS_REQUIRE_AUTH` independently.
+
 ## Attachment support
 
 | Workflow | Implemented | Remaining verification |
@@ -57,14 +73,31 @@ Set `CHAT_STORAGE_FTS5=true` on an FTS5-capable build to enable the trigram inde
 | Read a large document | Authenticated `whatsapp_message.download_media` with `return=chunk` and a resumable cursor | Verify Muse consumes structured binary data and reconstructs it without placing it in model context |
 | Inline send | Removed the MCP library's 4 MiB default | JSON, server, client and per-type limits remain |
 
-[WhatsApp documents file sharing up to 2 GB](https://blog.whatsapp.com/reactions-2gb-file-sharing-512-groups). The disk-backed document paths allow up to 2,147,483,648 bytes. Verify the exact accepted boundary with a consenting test recipient before claiming parity. The pinned whatsmeow revision is `6986d8707c02`. See `UploadReader`, `UploadNewsletterReader`, `cbcutil.EncryptStream` and `DownloadToFile`. Direct downloads use the disk path. Expired media recovery, scheduled sends, native image/video handling and legacy REST limits remain separate. Send large arbitrary files as documents when preserving original bytes matters.
+[WhatsApp documents file sharing up to 2 GB](https://blog.whatsapp.com/reactions-2gb-file-sharing-512-groups). The disk-backed document paths allow up to 2,147,483,648 bytes. Verify the exact accepted boundary with a consenting test recipient before claiming parity. The pinned whatsmeow revision is `6986d8707c02`. See `UploadReader`, `UploadNewsletterReader`, `cbcutil.EncryptStream` and `DownloadToFile`. Direct downloads and phone re-uploads of chunked or transferred documents use disk. The recovery path authenticates the full encrypted file before calling `cbcutil.DecryptFile` and computing the new plaintext hash. A phone may return a different authenticated copy or no copy. Scheduled sends, native image/video handling and legacy REST limits remain separate. Send large arbitrary files as documents when preserving original bytes matters.
 
-MCP POST handlers have a 30-minute deadline. Client and proxy timeouts can be shorter. Check delivery before retrying a timed-out send. Staging and persistent downloads require free disk space. Measure peak disk usage, concurrent transfers, cleanup and memory before deploying. The current chunk API is a fallback for clients that can assemble data programmatically. A direct transfer path is preferable for multi-gigabyte files.
+MCP POST handlers have a 30-minute deadline. Client and proxy timeouts can be shorter. Check delivery before retrying a timed-out send. Staging and persistent downloads require free disk space. Measure peak disk usage, concurrent transfers, cleanup and memory before deploying. The current chunk API is a fallback for clients that can assemble data programmatically. Prefer binary transfer when the client can run the helper.
+
+## Command review against wacli v0.28.0
+
+Reviewed the [CLI commands at 60ba4e5](https://github.com/openclaw/wacli/tree/60ba4e5dcc70c884b970ff3d0661cfd1553c0163/cmd/wacli) against the MCP schemas. This is a source comparison. Runtime behavior and individual flags still need validation.
+
+| wacli family | Available in MCP | Gaps or differences |
+| --- | --- | --- |
+| accounts, auth, sync, doctor, store | Device selection, status, pairing, logout, reconnect and server-managed sync | CLI store maintenance, diagnostics, cleanup and sync health reports have no direct equivalents |
+| calls, chats | Incoming logs, list, read state, archive, pin and mute | Compare call coverage and chat detail. Local bulk cleanup differs from chat deletion |
+| contacts, labels | Search, check, detailed contacts, local aliases and tags | Phone contact save, OS imports, interactive recipient resolution and observed WhatsApp Lists |
+| history | Page preview, coverage, interval scan, explicit anchor and multi-chat requests | No automatic gap repair or fallback to alternate identities and later anchors after a timeout |
+| media | Single downloads, automatic phone retry for expired media, binary transfer and chunks | Bulk retry and backfill, offline hash-verified cache reuse |
+| messages | Search, context, flags, per-chat export, edit, delete, revoke, forward and reactions | Wait, change checkpoints, edit history, local-only purge and multi-chat export. Old star and forwarding flags may be unknown |
+| send, poll, polls | Text, files, voice, stickers, contacts, location, polls, votes, reactions, status and replies | Poll listing and detail, interactive response selection, status archive and format checks. Status colors support RGB and ARGB via `ExtendedTextMessage.BackgroundArgb` and `TextArgb`. Fonts use names from `ExtendedTextMessage_FontType` |
+| groups, channels | Group settings, participants, invitations, join approvals, photos, channel info, membership and posts | Community linking and enumeration, pruning and exact channel join behavior need further work |
+| presence, profile | Typing, paused, subscription, avatar lookup and removal, name, About and business info | Profile photo upload and exact readback of personal profile fields |
+| help, docs, version, completion | MCP tool discovery and server metadata | Shell-specific commands stay with the CLI |
 
 ## Before switching Muse
 
 1. Compare representative chats against the old archive. Check for missing history, status formats and expired media. Test OAuth grants, refresh, reconnection and MCP discovery on a separate store.
-2. Verify large transfers in Muse in both directions. A direct private upload and download workflow with expiring links remains open. Check hashes and disk usage. Confirm outgoing actions with the user before sending.
+2. Verify large transfers in Muse in both directions. Confirm the agent can handle expiring transfer tickets privately. Check hashes and disk usage. Confirm outgoing actions with the user before sending.
 3. Build a pinned image. Stop the service and back up the paired store and configuration before upgrading. The fork migrates SQLite through version 66 and PostgreSQL through version 3. Only one process may use the paired store at a time.
 4. To remove the optional index, start the FTS5-capable fork with the setting disabled. For a full rollback restore the original image and matching pre-upgrade snapshot together.
 
@@ -79,5 +112,7 @@ go vet -tags sqlite_fts5 ./...
 go build -tags sqlite_fts5 -o /tmp/gowa-muse .
 go test -tags sqlite_fts5 ./infrastructure/chatstorage -run TestMuseTrigram -bench BenchmarkMuseArchive -benchtime=400ms
 ```
+
+Run `python3 -B -m unittest discover -s tools` from the repository root for the helper tests. Fiber tests cover raw block upload and one-time download, expiration, wrong recipients, stale offsets and mismatched hashes. Recovery tests check tamper rejection and disk cleanup.
 
 Fixtures exercise a 50 MiB HTTP source, a 51 MiB reader with fake WhatsApp uploads, an oversized declared length, signed-URL error handling, staged-file cleanup and byte-for-byte reconstruction above 5 MiB. No live message is needed.
