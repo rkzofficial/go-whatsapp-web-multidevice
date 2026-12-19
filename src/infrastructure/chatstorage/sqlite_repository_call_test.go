@@ -185,3 +185,29 @@ func TestGetCallRecordsBreaksSameIDTieByChat(t *testing.T) {
 		require.Equal(t, chat, page[0].ChatJID)
 	}
 }
+
+func TestCallTransitionSQLite(t *testing.T)   { testCallTransition(t, newTestSQLiteRepository(t)) }
+func TestCallTransitionPostgres(t *testing.T) { testCallTransition(t, newPostgresTestRepository(t)) }
+func testCallTransition(t *testing.T, r *SQLRepository) {
+	ctx := t.Context()
+	stamp := time.Now().UTC().Truncate(time.Second)
+	for _, device := range []string{"first", "second"} {
+		seedCallRecord(t, r, device, "peer", "call:test", "{}", stamp)
+	}
+	row, err := r.GetMessageByIDChatAndDevice("first", "peer", "call:test")
+	require.NoError(t, err)
+	require.NotNil(t, row)
+	ok, err := r.UpdateCallState(ctx, row, "Incoming call (missed)", `{"outcome":"missed"}`)
+	require.NoError(t, err)
+	require.True(t, ok)
+	ok, err = r.UpdateCallState(ctx, row, "stale", "{}")
+	require.NoError(t, err)
+	require.False(t, ok)
+	require.NoError(t, r.InsertCallOffer(ctx, row))
+	changed, err := r.GetMessageByIDChatAndDevice("first", "peer", "call:test")
+	require.NoError(t, err)
+	require.Equal(t, `{"outcome":"missed"}`, changed.CallMetadata)
+	other, err := r.GetMessageByIDChatAndDevice("second", "peer", "call:test")
+	require.NoError(t, err)
+	require.Equal(t, "{}", other.CallMetadata)
+}

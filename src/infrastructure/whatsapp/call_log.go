@@ -27,7 +27,7 @@ func setCallLog(row *storage.Message, id, source, outcome string, video *bool, d
 	}
 }
 
-// A call offer reports ringing. Only an explicit log result establishes a missed call.
+// A call offer reports ringing. Synced results take precedence over lifecycle signals.
 // Never store the call-link token or guess a peer from a multi-party roster.
 func storeSyncedCall(ctx context.Context, repo storage.IChatStorageRepository, client *whatsmeow.Client, record *waSyncAction.CallLogRecord) {
 	if record.GetCallID() == "" || record.GetStartTime() <= 0 || record.IsIncoming == nil || client == nil || client.Store == nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
 
 	domainChatStorage "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/chatstorage"
 )
@@ -71,4 +72,29 @@ func (r *SQLRepository) GetCallRecords(filter *domainChatStorage.CallRecordFilte
 	}
 
 	return messages, total, nil
+}
+
+// InsertCallOffer cannot overwrite a result that arrived before a replayed offer.
+func (r *SQLRepository) InsertCallOffer(ctx context.Context, m *domainChatStorage.Message) error {
+	if m.DeviceID == "" || m.ChatJID == "" || m.ID == "" || m.MediaType != "call" || m.IsFromMe {
+		return fmt.Errorf("invalid incoming call")
+	}
+	_, err := r.bind(messageInsert+messageValues+` ON CONFLICT(id,chat_jid,device_id) DO NOTHING`).execContext(ctx, r.db, messageArgs(m, time.Now())...)
+	return err
+}
+
+// UpdateCallState cannot resurrect a deleted offer, clobber a racing sync or
+// update an unrelated sender. The content change also wakes the change feed.
+func (r *SQLRepository) UpdateCallState(ctx context.Context, m *domainChatStorage.Message, content, metadata string) (bool, error) {
+	if m.DeviceID == "" || m.ChatJID == "" || m.ID == "" || m.Sender == "" {
+		return false, fmt.Errorf("incomplete incoming call scope")
+	}
+	result, err := r.bind(`UPDATE messages SET content=?,call_metadata=?,updated_at=?
+       WHERE device_id=? AND chat_jid=? AND id=? AND sender=? AND media_type='call'
+       AND NOT is_from_me AND call_metadata=?`).execContext(ctx, r.db, content, metadata, time.Now(), m.DeviceID, m.ChatJID, m.ID, m.Sender, m.CallMetadata)
+	if err != nil {
+		return false, err
+	}
+	n, err := result.RowsAffected()
+	return n == 1, err
 }

@@ -128,6 +128,10 @@ type IChatStorageRepository interface {
 	// GetNewestMessageAnchor returns only the identity, sender, direction and time of the newest non-call message.
 	GetNewestMessageAnchor(ctx context.Context, deviceID string, chatJIDs ...string) (*Message, error)
 	DeleteChatByDevice(deviceID string, through, storedBefore time.Time, chatJIDs ...string) error
+	// InsertCallOffer leaves an existing result intact on redelivery.
+	InsertCallOffer(ctx context.Context, offer *Message) error
+	// UpdateCallState applies a lifecycle transition only to the unchanged incoming offer.
+	UpdateCallState(ctx context.Context, previous *Message, content, metadata string) (bool, error)
 	// GetCallRecords lists call records (media_type "call") newest first, plus the unpaginated total.
 	GetCallRecords(filter *CallRecordFilter) ([]*Message, int64, error)
 	StoreReaction(reaction *Reaction) error

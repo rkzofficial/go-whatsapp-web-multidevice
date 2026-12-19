@@ -18,7 +18,7 @@ import (
 
 // handleCallOffer handles incoming call events and optionally auto-rejects them
 func handleCallOffer(ctx context.Context, evt *events.CallOffer, chatStorageRepo domainChatStorage.IChatStorageRepository, deviceID string, client *whatsmeow.Client) {
-	logrus.Infof("Incoming call from %s (CallID: %s)", evt.CallCreator.String(), evt.CallID)
+	logrus.Info("Incoming call offer")
 
 	// Auto-reject call if configured
 	autoRejected := false
@@ -27,10 +27,10 @@ func handleCallOffer(ctx context.Context, evt *events.CallOffer, chatStorageRepo
 		defer cancel()
 
 		if err := client.RejectCall(rejectCtx, evt.CallCreator, evt.CallID); err != nil {
-			logrus.Errorf("Failed to reject call from %s: %v", evt.CallCreator.String(), err)
+			logrus.Error("Failed to reject incoming call")
 		} else {
 			autoRejected = true
-			logrus.Infof("Auto-rejected call from %s (CallID: %s)", evt.CallCreator.String(), evt.CallID)
+			logrus.Info("Auto-rejected incoming call")
 		}
 	}
 
@@ -39,9 +39,9 @@ func handleCallOffer(ctx context.Context, evt *events.CallOffer, chatStorageRepo
 			switch {
 			case errors.Is(err, domainChatStorage.ErrMissingDeviceContext),
 				errors.Is(err, domainChatStorage.ErrCallOfferMissingPeerJID):
-				logrus.Warnf("Skipping incoming call persistence: %v", err)
+				logrus.Warn("Skipping incoming call without device or peer")
 			default:
-				logrus.Errorf("Failed to persist incoming call: %v", err)
+				logrus.Error("Failed to persist incoming call")
 			}
 		}
 	}
@@ -133,10 +133,16 @@ func createCallStatePayload(ctx context.Context, eventName string, meta types.Ba
 	return body
 }
 
-// handleCallState forwards a call accept, reject, or terminate to the webhooks.
+// handleCallState records and forwards a call accept, reject, or terminate to the webhooks.
 // extra holds the fields specific to the event.
 func handleCallState(ctx context.Context, eventName string, meta types.BasicCallMeta, extra map[string]any, deviceID string, client *whatsmeow.Client) {
-	logrus.Infof("Call %s from %s: %s", meta.CallID, meta.CallCreator.String(), eventName)
+	reason, _ := extra["reason"].(string)
+	reason = safeCallReason(reason)
+	result := "unmatched"
+	if instance, ok := DeviceFromContext(ctx); ok && instance != nil {
+		result = recordCallState(ctx, instance.GetChatStorage(), client, meta, eventName, reason)
+	}
+	logrus.WithFields(logrus.Fields{"event": eventName, "reason_category": reason, "persistence": result}).Info("Call lifecycle")
 	go func() {
 		webhookCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
@@ -170,7 +176,7 @@ func callTerminateExtra(evt *events.CallTerminate) map[string]any {
 }
 
 // storeIncomingCall stores an incoming call as a synthetic message row (media_type "call").
-func storeIncomingCall(ctx context.Context, r domainChatStorage.MessageEventStore, evt *events.CallOffer, autoRejected bool) error {
+func storeIncomingCall(ctx context.Context, r domainChatStorage.IChatStorageRepository, evt *events.CallOffer, autoRejected bool) error {
 	if evt == nil {
 		return nil
 	}
@@ -199,7 +205,7 @@ func storeIncomingCall(ctx context.Context, r domainChatStorage.MessageEventStor
 	}
 
 	normalizedChat := NormalizeJIDFromLID(ctx, peerJID, client)
-	chatJID := normalizedChat.String()
+	chatJID := normalizedChat.ToNonAD().String()
 
 	normalizedCreator := NormalizeJIDFromLID(ctx, evt.CallCreator, client)
 	sender := normalizedCreator.ToNonAD().String()
@@ -246,5 +252,5 @@ func storeIncomingCall(ctx context.Context, r domainChatStorage.MessageEventStor
 		MediaType:    "call",
 		CallMetadata: string(metaBytes),
 	}
-	return r.StoreMessage(message)
+	return r.InsertCallOffer(ctx, message)
 }

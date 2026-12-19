@@ -106,13 +106,14 @@ type CallLogInfo struct {
 
 // CallMetadata mirrors the JSON stored on the synthetic call message row.
 type CallMetadata struct {
-	Source         string `json:"source,omitempty"`
-	Outcome        string `json:"outcome,omitempty"`
-	Video          *bool  `json:"video,omitempty"`
-	Duration       *int64 `json:"duration_seconds,omitempty"`
-	CallID         string `json:"call_id"`
-	AutoRejected   bool   `json:"auto_rejected"`
-	RemotePlatform string `json:"remote_platform,omitempty"`
-	RemoteVersion  string `json:"remote_version,omitempty"`
-	GroupJID       string `json:"group_jid,omitempty"`
+	TerminationReason string `json:"termination_reason,omitempty"`
+	Source            string `json:"source,omitempty"`
+	Outcome           string `json:"outcome,omitempty"`
+	Video             *bool  `json:"video,omitempty"`
+	Duration          *int64 `json:"duration_seconds,omitempty"`
+	CallID            string `json:"call_id"`
+	AutoRejected      bool   `json:"auto_rejected"`
+	RemotePlatform    string `json:"remote_platform,omitempty"`
+	RemoteVersion     string `json:"remote_version,omitempty"`
+	GroupJID          string `json:"group_jid,omitempty"`
 }
