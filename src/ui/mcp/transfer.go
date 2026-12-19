@@ -34,8 +34,9 @@ func owner(ctx context.Context, d *whatsapp.DeviceInstance, phone string) transf
 // Each application has its own short-lived capabilities. Only the transfer
 // header grants byte access. It cannot authorize an MCP call or send a file.
 type Transfers struct {
-	entries sync.Map
-	path    string
+	entries  sync.Map
+	receipts sync.Map // token -> immutable sendReceipt, separate from byte access
+	path     string
 }
 type transfer struct {
 	sync.Mutex
@@ -181,6 +182,7 @@ func (r *Transfers) claim(key string, who transferOwner) (*os.File, string, erro
 	}
 	f := t.file
 	t.file = nil
+	r.receipts.Store(key, sendReceipt{owner: who, state: "sending"})
 	r.drop(key, t)
 	return f, t.filename, nil
 }
@@ -219,4 +221,31 @@ func (r *Transfers) get(c fiber.Ctx) error {
 	c.Set("Content-Disposition", "attachment")
 	c.Set("X-Content-Type-Options", "nosniff")
 	return c.SendStream(&transferStream{file, cancel}, int(file.Size))
+}
+
+type sendReceipt struct {
+	owner            transferOwner
+	state, messageID string
+}
+
+func (r *Transfers) finishSend(key string, who transferOwner, id string) {
+	state := "unknown"
+	if id != "" {
+		state = "acknowledged"
+	}
+	r.receipts.Store(key, sendReceipt{owner: who, state: state, messageID: id})
+	time.AfterFunc(15*time.Minute, func() { r.receipts.Delete(key) })
+}
+
+func (r *Transfers) documentStatus(key string, who transferOwner) *mcpg.CallToolResult {
+	v, ok := r.receipts.Load(key)
+	if !ok || v.(sendReceipt).owner != who {
+		return mcpg.NewToolResultError("Receipt unavailable. Verify the chat before considering another send.")
+	}
+	rec := v.(sendReceipt)
+	data := map[string]string{"state": rec.state}
+	if rec.messageID != "" {
+		data["message_id"] = rec.messageID
+	}
+	return mcpg.NewToolResultStructured(data, "Document send: "+rec.state+". This does not confirm recipient delivery. Do not automatically retry.")
 }

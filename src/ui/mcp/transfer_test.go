@@ -100,6 +100,9 @@ func TestTransfer(t *testing.T) {
 		res, err := h.handleSend(ctx, callReq(map[string]any{"type": "document", "phone": phone, "upload_token": token}))
 		require.NoError(t, err)
 		require.Equal(t, fail, res.IsError, resultText(t, res))
+		if !fail {
+			require.Equal(t, "ok", res.StructuredContent.(map[string]string)["message_id"])
+		}
 	}
 	run("GET", token, 0, nil, 404)
 	run("PUT", "", 0, []byte("a"), 404)
@@ -114,6 +117,15 @@ func TestTransfer(t *testing.T) {
 	require.Error(t, err)
 	require.Nil(t, probe.data)
 	sendFile(phone, false)
+	for _, recipient := range []string{phone, "15550109999"} {
+		result, err := h.handleSend(ctx, callReq(map[string]any{"type": "document_status", "phone": recipient, "upload_token": token}))
+		require.NoError(t, err)
+		if recipient != phone {
+			require.True(t, result.IsError)
+			continue
+		}
+		require.Equal(t, map[string]string{"state": "acknowledged", "message_id": "ok"}, result.StructuredContent)
+	}
 	require.Equal(t, payload, probe.data)
 	check(token, 404, 0, false)
 	sendFile(phone, true)
@@ -147,4 +159,15 @@ func TestTransfer(t *testing.T) {
 	token = download()
 	require.NoError(t, os.WriteFile(path, []byte("changed"), 0600))
 	run("GET", token, 0, nil, 410)
+}
+
+func TestDocumentReceiptUncertainty(t *testing.T) {
+	r := new(Transfers)
+	who := transferOwner{Subject: "owner"}
+	require.True(t, r.documentStatus("key", who).IsError)
+	r.receipts.Store("key", sendReceipt{owner: who, state: "sending"})
+	require.Equal(t, map[string]string{"state": "sending"}, r.documentStatus("key", who).StructuredContent)
+	r.finishSend("key", who, "")
+	require.Equal(t, map[string]string{"state": "unknown"}, r.documentStatus("key", who).StructuredContent)
+	require.True(t, r.documentStatus("key", transferOwner{Subject: "other"}).IsError)
 }

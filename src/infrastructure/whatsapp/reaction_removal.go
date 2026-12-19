@@ -71,7 +71,7 @@ func reactionFromEvent(ctx context.Context, evt *events.Message) (*domainChatSto
 	normalizedChatJID := NormalizeJIDFromLID(ctx, chatJID, client)
 
 	reactorJID := evt.Info.Sender
-	if reactorJID.IsEmpty() && evt.Info.IsFromMe && client != nil && client.Store != nil && client.Store.ID != nil {
+	if evt.Info.IsFromMe && client != nil && client.Store != nil && client.Store.ID != nil {
 		reactorJID = client.Store.ID.ToNonAD()
 	}
 	if reactorJID.IsEmpty() {
@@ -81,7 +81,7 @@ func reactionFromEvent(ctx context.Context, evt *events.Message) (*domainChatSto
 
 	return &domainChatStorage.Reaction{
 		MessageID:  key.GetID(),
-		ChatJID:    normalizedChatJID.String(),
+		ChatJID:    normalizedChatJID.ToNonAD().String(),
 		DeviceID:   deviceID,
 		ReactorJID: normalizedReactorJID.ToNonAD().String(),
 		Emoji:      reactionMessage.GetText(),

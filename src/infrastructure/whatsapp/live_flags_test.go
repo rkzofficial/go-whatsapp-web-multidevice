@@ -20,7 +20,8 @@ func TestLiveFlagSearch(t *testing.T) {
 	repo := eventTestStore(t)
 	me := types.NewADJID("15550100000", 0, 2)
 	peer := types.NewJID("15550100001", types.DefaultUserServer)
-	client := &whatsmeow.Client{Store: &store.Device{ID: &me}}
+	lid := types.NewJID("123", types.HiddenUserServer)
+	client := &whatsmeow.Client{Store: &store.Device{ID: &me, LID: lid}}
 	slot := NewDeviceInstance("slot", client, repo)
 	ctx := ContextWithDevice(t.Context(), slot)
 	device := me.ToNonAD().String()
@@ -58,4 +59,8 @@ func TestLiveFlagSearch(t *testing.T) {
 	star(true, now)
 	require.Empty(t, ids(true))
 	require.ElementsMatch(t, []string{"flag", "score", "out"}, ids(false))
+
+	require.NoError(t, StoreSentMessage(ctx, repo, "self", device, device, "sample", now, &waE2E.Message{Conversation: new("sample")}))
+	handleClientEvent(ctx, slot, client, &events.Star{ChatJID: lid, MessageID: "self", Timestamp: now, Action: &waSyncAction.StarAction{Starred: new(true)}})
+	require.Equal(t, []string{"self"}, ids(true))
 }

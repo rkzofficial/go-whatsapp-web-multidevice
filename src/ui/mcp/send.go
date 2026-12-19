@@ -32,7 +32,7 @@ func InitMcpSend(sendService domainSend.ISendUsecase, resolver deviceResolver) *
 
 func (s *SendHandler) AddSendTools(mcpServer *server.MCPServer) {
 	tool := mcpg.NewTool("whatsapp_send",
-		mcpg.WithDescription("Send a WhatsApp message. The `type` field selects what to send: text, image, video, audio, document, prepare_upload (stage a document via binary PUT without sending), sticker, location, contact, poll, link, interactive (experimental native-flow buttons or image carousel, immediate only), forward an existing message, chat_presence (start/stop the typing indicator in a chat), or presence (set this account online/offline; no phone)."),
+		mcpg.WithDescription("Send a WhatsApp message. The `type` field selects what to send: text, image, video, audio, document, prepare_upload (stage a document via binary PUT without sending), document_status (check a staged send after a timeout without retrying), sticker, location, contact, poll, link, interactive (experimental native-flow buttons or image carousel, immediate only), forward an existing message, chat_presence (start/stop the typing indicator in a chat), or presence (set this account online/offline; no phone)."),
 		mcpg.WithTitleAnnotation("Send WhatsApp Message"),
 		mcpg.WithReadOnlyHintAnnotation(false),
 		mcpg.WithDestructiveHintAnnotation(false),
@@ -85,9 +85,9 @@ func (s *SendHandler) handleSend(ctx context.Context, request mcpg.CallToolReque
 	replyID := request.GetString("reply_message_id", "")
 
 	var staged *os.File
-	var stagedName string
+	var stagedName, acknowledgedID string
 	token := request.GetString("upload_token", "")
-	if msgType == "prepare_upload" || token != "" {
+	if msgType == "prepare_upload" || msgType == "document_status" || token != "" {
 		r, _ := ctx.Value(transferContextKey{}).(*Transfers)
 		paired := device.PairedSender()
 		if r == nil || paired == nil || ctx.Value(inlineMediaAuthKey{}) != true || base.IsScheduled() || phone == "" || request.GetString("file_url", "") != "" || request.GetString("content_base64", "") != "" {
@@ -97,6 +97,9 @@ func (s *SendHandler) handleSend(ctx context.Context, request mcpg.CallToolReque
 		if msgType == "prepare_upload" {
 			return r.prepare(request, who), nil
 		}
+		if msgType == "document_status" {
+			return r.documentStatus(token, who), nil
+		}
 		if msgType != "document" {
 			return mcpg.NewToolResultError("upload_token requires document"), nil
 		}
@@ -105,6 +108,7 @@ func (s *SendHandler) handleSend(ctx context.Context, request mcpg.CallToolReque
 		if err != nil {
 			return mcpg.NewToolResultError(err.Error()), nil
 		}
+		defer func() { r.finishSend(token, who, acknowledgedID) }()
 		defer staged.Close()
 	}
 	mediaURL, upload, cleanup, err := mediaSource(request, msgType)
@@ -239,7 +243,7 @@ func (s *SendHandler) handleSend(ctx context.Context, request mcpg.CallToolReque
 		res, err = s.sendService.SendInteractive(ctx, interactiveReq)
 		if err == nil {
 			// Keep the usecase's "recipient rendering is unverified" status instead of a plain success line.
-			return mcpg.NewToolResultText(fmt.Sprintf("%s (message ID %s)", res.Status, res.MessageID)), nil
+			return mcpg.NewToolResultStructured(map[string]string{"message_id": res.MessageID}, fmt.Sprintf("%s (message ID %s)", res.Status, res.MessageID)), nil
 		}
 	case "chat_presence":
 		// BaseRequest carries the schedule options so the scheduling decorator can reject them.
@@ -261,7 +265,8 @@ func (s *SendHandler) handleSend(ctx context.Context, request mcpg.CallToolReque
 	if res.ScheduleID != "" {
 		return mcpg.NewToolResultStructured(res, fmt.Sprintf("%s scheduled with schedule_id %s, next run %s", msgType, res.ScheduleID, res.NextRunAt)), nil
 	}
-	return mcpg.NewToolResultText(fmt.Sprintf("%s sent successfully with ID %s", msgType, res.MessageID)), nil
+	acknowledgedID = res.MessageID
+	return mcpg.NewToolResultStructured(map[string]string{"message_id": res.MessageID}, fmt.Sprintf("%s sent successfully with ID %s", msgType, res.MessageID)), nil
 }
 
 // mediaSource prepares an upload or URL before dispatch. The caller owns the

@@ -100,6 +100,17 @@ func TestReactMessageUsesCurrentDeviceAndChat(t *testing.T) {
 			require.NoError(t, err)
 			assert.True(t, sent)
 			assert.Equal(t, "reaction-1", response.MessageID)
+			rows, err := repo.GetMessages(&domainChatStorage.MessageFilter{DeviceID: currentDevice, AcrossChats: true, Search: "message", Limit: 10})
+			require.NoError(t, err)
+			for _, row := range rows {
+				if row.ChatJID != groupJID.String() {
+					require.Empty(t, row.Reactions)
+					continue
+				}
+				require.Len(t, row.Reactions, 1)
+				require.Equal(t, "👍", row.Reactions[0].Emoji)
+				require.Equal(t, currentDevice, row.Reactions[0].ReactorJID)
+			}
 		})
 	}
 }

@@ -56,3 +56,48 @@ func testChanges(t *testing.T, r *SQLRepository) {
 	require.NoError(t, err)
 	require.Empty(t, fresh.Changes)
 }
+
+func TestRelatedChangesSQLite(t *testing.T)   { testRelatedChanges(t, newTestSQLiteRepository(t)) }
+func TestRelatedChangesPostgres(t *testing.T) { testRelatedChanges(t, newPostgresTestRepository(t)) }
+func testRelatedChanges(t *testing.T, r *SQLRepository) {
+	ctx := t.Context()
+	now := time.Now().UTC().Truncate(time.Second)
+	for _, jid := range []string{"one", "two"} {
+		require.NoError(t, r.StoreChat(&storage.Chat{DeviceID: "a", JID: jid, Name: jid, LastMessageTime: now}))
+		require.NoError(t, r.StoreMessage(&storage.Message{DeviceID: "a", ChatJID: jid, ID: "shared", Sender: "sender", Timestamp: now, Content: "test"}))
+	}
+	require.NoError(t, r.UpsertPollDefinition(&storage.PollDefinition{DeviceID: "a", ChatJID: "one", PollMessageID: "shared", Question: "Q", Options: []storage.PollOption{{Name: "yes", Hash: "choice"}}}))
+	start, err := r.MessageChanges(ctx, "a", "", 25)
+	require.NoError(t, err)
+	reaction := &storage.Reaction{DeviceID: "a", ChatJID: "one", MessageID: "shared", ReactorJID: "sender", Emoji: "👍", Timestamp: now}
+	require.NoError(t, r.StoreReaction(reaction))
+	require.NoError(t, r.StoreReaction(reaction))
+	rows, err := r.GetMessages(&storage.MessageFilter{DeviceID: "a", AcrossChats: true, Search: "test", Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, rows, 2)
+	for _, row := range rows {
+		if row.ChatJID == "one" {
+			require.Len(t, row.Reactions, 1)
+		} else {
+			require.Empty(t, row.Reactions)
+		}
+	}
+	reaction.Emoji = ""
+	require.NoError(t, r.StoreReaction(reaction))
+	require.NoError(t, r.StoreReaction(reaction))
+	for range 2 {
+		require.NoError(t, r.ObserveVote(ctx, "a", "one", "shared", "sender", 1, []string{"choice"}))
+	}
+	for range 2 {
+		require.NoError(t, r.ObserveVote(ctx, "a", "one", "shared", "sender", 2, nil))
+	}
+	page, err := r.MessageChanges(ctx, "a", start.Next, 25)
+	require.NoError(t, err)
+	require.Len(t, page.Changes, 4)
+	for _, c := range page.Changes {
+		require.Equal(t, "one", c.ChatJID)
+		require.Equal(t, "shared", c.MessageID)
+		require.Equal(t, "upsert", c.Operation)
+		require.Equal(t, now.Format(time.RFC3339), c.MessageTime)
+	}
+}

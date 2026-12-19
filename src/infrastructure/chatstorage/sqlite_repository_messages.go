@@ -249,21 +249,26 @@ func (r *SQLRepository) StoreReaction(reaction *domainChatStorage.Reaction) erro
 	if reaction.MessageID == "" || reaction.ChatJID == "" || reaction.DeviceID == "" || reaction.ReactorJID == "" {
 		return fmt.Errorf("reaction requires message_id, chat_jid, device_id, and reactor_jid")
 	}
-	if reaction.Emoji == "" {
-		_, err := r.bind(`
-			DELETE FROM message_reactions
-			WHERE message_id = ? AND chat_jid = ? AND reactor_jid = ? AND device_id = ?
-		`).exec(r.db, reaction.MessageID, reaction.ChatJID, reaction.ReactorJID, reaction.DeviceID)
+	tx, err := r.db.Begin()
+	if err != nil {
 		return err
 	}
+	defer tx.Rollback()
+	var result sql.Result
+	if reaction.Emoji == "" {
+		result, err = r.bind(`
+			DELETE FROM message_reactions
+			WHERE message_id = ? AND chat_jid = ? AND reactor_jid = ? AND device_id = ?
+		`).exec(tx, reaction.MessageID, reaction.ChatJID, reaction.ReactorJID, reaction.DeviceID)
+	} else {
 
-	now := time.Now()
-	if reaction.CreatedAt.IsZero() {
-		reaction.CreatedAt = now
-	}
-	reaction.UpdatedAt = now
+		now := time.Now()
+		if reaction.CreatedAt.IsZero() {
+			reaction.CreatedAt = now
+		}
+		reaction.UpdatedAt = now
 
-	_, err := r.bind(`
+		result, err = r.bind(`
 		INSERT INTO message_reactions (
 			message_id, chat_jid, device_id, reactor_jid, emoji, is_from_me,
 			reaction_timestamp, created_at, updated_at
@@ -271,9 +276,15 @@ func (r *SQLRepository) StoreReaction(reaction *domainChatStorage.Reaction) erro
 		ON CONFLICT(message_id, reactor_jid, device_id) DO UPDATE SET
 			chat_jid = excluded.chat_jid, emoji = excluded.emoji, is_from_me = excluded.is_from_me,
 			reaction_timestamp = excluded.reaction_timestamp, updated_at = excluded.updated_at
-	`).exec(r.db, reaction.MessageID, reaction.ChatJID, reaction.DeviceID, reaction.ReactorJID,
-		reaction.Emoji, reaction.IsFromMe, reaction.Timestamp, reaction.CreatedAt, reaction.UpdatedAt)
-	return err
+ WHERE message_reactions.chat_jid=excluded.chat_jid AND
+ (message_reactions.emoji<>excluded.emoji OR message_reactions.is_from_me<>excluded.is_from_me)
+	`).exec(tx, reaction.MessageID, reaction.ChatJID, reaction.DeviceID, reaction.ReactorJID,
+			reaction.Emoji, reaction.IsFromMe, reaction.Timestamp, reaction.CreatedAt, reaction.UpdatedAt)
+	}
+	if err != nil {
+		return err
+	}
+	return r.commitRelatedChange(context.Background(), tx, result, reaction.DeviceID, reaction.ChatJID, reaction.MessageID)
 }
 
 func (r *SQLRepository) filteredMessagesQuery(filter *domainChatStorage.MessageFilter, count bool) (sqlTemplate, []any, error) {
@@ -419,25 +430,23 @@ func (r *SQLRepository) GetMessages(filter *domainChatStorage.MessageFilter) ([]
 		return nil, err
 	}
 
-	// Search results omit reactions. The per-chat loader keys them by message ID.
-	if filter.AcrossChats {
-		return messages, nil
-	}
-	if err := r.loadMessageReactions(filter.DeviceID, filter.ChatJID, messages); err != nil {
+	if err := r.loadMessageReactions(filter.DeviceID, messages); err != nil {
 		return nil, err
 	}
 
 	return messages, nil
 }
 
-func (r *SQLRepository) loadMessageReactions(deviceID, chatJID string, messages []*domainChatStorage.Message) error {
+func (r *SQLRepository) loadMessageReactions(deviceID string, messages []*domainChatStorage.Message) error {
 	if len(messages) == 0 {
 		return nil
 	}
 
+	seen := make(map[string]bool)
 	messageIDs := make([]string, 0, len(messages))
 	for _, message := range messages {
-		if message != nil && message.ID != "" {
+		if message != nil && message.ID != "" && !seen[message.ID] {
+			seen[message.ID] = true
 			messageIDs = append(messageIDs, message.ID)
 		}
 	}
@@ -445,7 +454,8 @@ func (r *SQLRepository) loadMessageReactions(deviceID, chatJID string, messages 
 		return nil
 	}
 
-	reactionsByMessageID := make(map[string][]domainChatStorage.Reaction)
+	type target struct{ chat, id string }
+	reactions := make(map[target][]domainChatStorage.Reaction)
 	for start := 0; start < len(messageIDs); start += 500 {
 		end := start + 500
 		if end > len(messageIDs) {
@@ -457,11 +467,11 @@ func (r *SQLRepository) loadMessageReactions(deviceID, chatJID string, messages 
 			return err
 		}
 		query := r.selectReactions() + `
-			WHERE device_id = ? AND chat_jid = ? AND message_id IN (` + r.jsonArrayValues() + `)
+			WHERE device_id = ? AND message_id IN (` + r.jsonArrayValues() + `)
 			ORDER BY reaction_timestamp ASC, created_at ASC
 		`
 
-		rows, err := r.bind(query).query(r.db, deviceID, chatJID, string(ids))
+		rows, err := r.bind(query).query(r.db, deviceID, string(ids))
 		if err != nil {
 			return err
 		}
@@ -475,7 +485,8 @@ func (r *SQLRepository) loadMessageReactions(deviceID, chatJID string, messages 
 				rows.Close()
 				return err
 			}
-			reactionsByMessageID[reaction.MessageID] = append(reactionsByMessageID[reaction.MessageID], reaction)
+			key := target{reaction.ChatJID, reaction.MessageID}
+			reactions[key] = append(reactions[key], reaction)
 		}
 		if err := rows.Err(); err != nil {
 			rows.Close()
@@ -488,7 +499,7 @@ func (r *SQLRepository) loadMessageReactions(deviceID, chatJID string, messages 
 		if message == nil {
 			continue
 		}
-		message.Reactions = reactionsByMessageID[message.ID]
+		message.Reactions = reactions[target{message.ChatJID, message.ID}]
 	}
 
 	return nil

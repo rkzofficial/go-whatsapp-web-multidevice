@@ -31,6 +31,8 @@ func handleClientEvent(ctx context.Context, instance *DeviceInstance, client *wh
 	switch evt := rawEvt.(type) {
 	case *events.DeleteForMe:
 		handleDeleteForMe(ctx, evt, chatStorageRepo, device.JID(), client)
+	case *events.AppStateSyncError:
+		logrus.Warn("Linked-device app state sync error")
 	case *events.AppStateSyncComplete:
 		handleAppStateSyncComplete(ctx, client, evt)
 	case *events.PairSuccess:
@@ -92,9 +94,12 @@ func handleClientEvent(ctx context.Context, instance *DeviceInstance, client *wh
 		}
 	case *events.Star:
 		if chatStorageRepo != nil && evt.Action != nil && evt.Action.Starred != nil && device.JID() != "" {
-			jid := NormalizeJIDFromLID(ctx, evt.ChatJID, client).ToNonAD().String()
+			jid := device.JID()
+			if evt.ChatJID.IsEmpty() || evt.ChatJID.ToNonAD() != device.LID().ToNonAD() {
+				jid = NormalizeJIDFromLID(ctx, evt.ChatJID, client).ToNonAD().String()
+			}
 			if err := chatStorageRepo.SetMessageStar(ctx, device.JID(), jid, evt.MessageID, evt.Action.GetStarred(), evt.Timestamp); err != nil {
-				logrus.WithError(err).Warn("Could not store linked-device star change")
+				logrus.Warn("Could not store linked-device star change")
 			}
 		}
 	case *events.Archive:

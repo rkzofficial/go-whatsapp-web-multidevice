@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"github.com/sirupsen/logrus"
 )
 
 const archiveFlagMigration = `
@@ -19,7 +21,14 @@ func (r *SQLRepository) SetMessageStar(ctx context.Context, deviceID, chatJID, i
 	if deviceID == "" || chatJID == "" || id == "" {
 		return errors.New("star requires device, chat and message IDs")
 	}
-	_, err := r.bind(`UPDATE messages SET starred=?,star_changed_ms=?
+	result, err := r.bind(`UPDATE messages SET starred=?,star_changed_ms=?
  WHERE device_id=? AND chat_jid=? AND id=? AND (star_changed_ms IS NULL OR star_changed_ms<=?)`).execContext(ctx, r.db, starred, at.UnixMilli(), deviceID, chatJID, id, at.UnixMilli())
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err == nil {
+		logrus.WithField("matched", n > 0).Info("Message star update processed")
+	}
 	return err
 }

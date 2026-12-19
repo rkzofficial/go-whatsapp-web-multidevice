@@ -153,3 +153,41 @@ func (r *SQLRepository) MessageChanges(ctx context.Context, device, since string
 	page.More = seq < high
 	return page, nil
 }
+
+// commitRelatedChange publishes an upsert for an existing parent in the same
+// transaction as its reaction or vote. Match the message triggers' lock order.
+func (r *SQLRepository) commitRelatedChange(ctx context.Context, tx *sql.Tx, result sql.Result, device, jid, id string) error {
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return tx.Commit()
+	}
+	var stamp string
+	err = tx.QueryRowContext(ctx, r.bind("SELECT CAST(timestamp AS TEXT) FROM messages WHERE device_id=? AND chat_jid=? AND id=?").text, device, jid, id).Scan(&stamp)
+	if errors.Is(err, sql.ErrNoRows) {
+		return tx.Commit()
+	}
+	if err != nil {
+		return err
+	}
+	if r.postgres {
+		if _, err = r.bind("SELECT pg_advisory_xact_lock(hashtextextended(?,749852))").execContext(ctx, tx, device); err != nil {
+			return err
+		}
+		if _, err = r.bind("INSERT INTO muse_streams VALUES(?,gen_random_uuid()::text,0) ON CONFLICT DO NOTHING").execContext(ctx, tx, device); err != nil {
+			return err
+		}
+		_, err = r.bind("INSERT INTO muse_changes VALUES(?,nextval('muse_change_seq'),'upsert',?,?,?,?)").execContext(ctx, tx, device, jid, id, stamp, time.Now().UnixMilli())
+	} else {
+		if _, err = r.bind("INSERT INTO muse_streams VALUES(?,lower(hex(randomblob(16))),1) ON CONFLICT(device_id) DO UPDATE SET seq=seq+1").execContext(ctx, tx, device); err != nil {
+			return err
+		}
+		_, err = r.bind("INSERT INTO muse_changes SELECT device_id,seq,'upsert',?,?,?,? FROM muse_streams WHERE device_id=?").execContext(ctx, tx, jid, id, stamp, time.Now().UnixMilli(), device)
+	}
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
+}

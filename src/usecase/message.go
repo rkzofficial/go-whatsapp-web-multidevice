@@ -39,6 +39,7 @@ type messageLookup interface {
 }
 
 type messageStore interface {
+	StoreReaction(*domainChatStorage.Reaction) error
 	domainChatStorage.StarStore
 	messageLookup
 	GetPollDefinition(deviceID, chatJID, pollMessageID string) (*domainChatStorage.PollDefinition, error)
@@ -496,12 +497,25 @@ func (service serviceMessage) ReactMessage(ctx context.Context, request domainMe
 
 	// BuildReaction correctly constructs the MessageKey with Participant field
 	// for group chats, which is required for the reaction to be delivered.
+	deviceID := storageDeviceID(ctx)
 	msg := client.BuildReaction(dataWaRecipient, senderJID, request.MessageID, request.Emoji)
 	ts, err := service.sendMessage(ctx, client, dataWaRecipient, msg)
 	if err != nil {
 		return response, err
 	}
 
+	if service.chatStorageRepo != nil && deviceID != "" {
+		at := ts.Timestamp
+		if at.IsZero() {
+			at = time.UnixMilli(msg.GetReactionMessage().GetSenderTimestampMS())
+		}
+		if saveErr := service.chatStorageRepo.StoreReaction(&domainChatStorage.Reaction{
+			DeviceID: deviceID, ChatJID: dataWaRecipient.ToNonAD().String(), MessageID: request.MessageID,
+			ReactorJID: deviceID, IsFromMe: true, Emoji: request.Emoji, Timestamp: at,
+		}); saveErr != nil {
+			logrus.Warn("WhatsApp acknowledged the reaction but local storage failed")
+		}
+	}
 	response.MessageID = ts.ID
 	response.Status = fmt.Sprintf("Reaction sent to %s (server timestamp: %s)", request.Phone, ts.Timestamp)
 	return response, nil

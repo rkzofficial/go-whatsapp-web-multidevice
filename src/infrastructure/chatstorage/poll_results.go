@@ -37,12 +37,20 @@ func (r *SQLRepository) ObserveVote(ctx context.Context, device, jid, id, voter 
 	if err != nil {
 		return err
 	}
-	_, err = r.bind(`INSERT INTO muse_votes(device_id,chat_jid,poll_message_id,voter,stamp,hashes)
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := r.bind(`INSERT INTO muse_votes(device_id,chat_jid,poll_message_id,voter,stamp,hashes)
  SELECT device_id,chat_jid,poll_message_id,?,?,? FROM poll_definitions
  WHERE device_id=? AND chat_jid=? AND poll_message_id=?
  ON CONFLICT(device_id,chat_jid,poll_message_id,voter) DO UPDATE SET stamp=excluded.stamp,hashes=excluded.hashes
- WHERE excluded.stamp>muse_votes.stamp OR (excluded.stamp=muse_votes.stamp AND excluded.hashes='[]')`).execContext(ctx, r.db, voter, stamp, string(raw), device, jid, id)
-	return err
+ WHERE excluded.stamp>muse_votes.stamp OR (excluded.stamp=muse_votes.stamp AND excluded.hashes='[]' AND muse_votes.hashes<>'[]')`).execContext(ctx, tx, voter, stamp, string(raw), device, jid, id)
+	if err != nil {
+		return err
+	}
+	return r.commitRelatedChange(ctx, tx, result, device, jid, id)
 }
 func (r *SQLRepository) pollResults(ctx context.Context, device string, q chat.ArchiveQuery, options []storage.PollOption) (*chat.PollResults, error) {
 	rows, err := r.db.QueryContext(ctx, r.bind(`SELECT voter,hashes FROM muse_votes WHERE device_id=? AND chat_jid=? AND poll_message_id=? AND hashes<>'[]' ORDER BY voter`).text, device, q.ChatJID, q.MessageID)

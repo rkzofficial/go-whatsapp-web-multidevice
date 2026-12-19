@@ -8,7 +8,7 @@ Use `whatsapp_chat` with the paired device ID. The following read actions requir
 
 | Action | Usage |
 | --- | --- |
-| `export_archive` | Omit `chat_jid` to page chronologically through all chats on the selected account. Rows include chat JIDs. Load individual messages for reaction details. |
+| `export_archive` | Omit `chat_jid` to page chronologically through all chats on the selected account. Rows include chat JIDs. Rows include stored reactions when present. |
 | `message_edits` | Supply `chat_jid` and `message_id` to page through previously stored revisions, oldest first. |
 | `message_checkpoint`, `message_changes` | Save the current position, read subsequent changes or wait for a new one. See below. |
 | `lists`, `list_members` | Page through WhatsApp Lists, then pass the exact `label_id` to see explicit chat and message associations. These are partial observations from sync. Dynamic filters and events consumed before migration may be missing. |
@@ -76,7 +76,7 @@ The pinned WhatsApp sources include `call.go`, `events.AppState`, `CallLogRecord
 2. Call `message_changes` with that value as `since`. Use `since=beginning` for all tracked changes since migration. Set `wait_seconds` to 1–60 for a bounded wait when caught up. Omit it for an immediate read.
 3. Process the page before saving the next checkpoint. While `has_more` is true, read another page. For `upsert`, fetch the current row with `message_context` and both window sizes set to zero. For `delete`, discard the old key. An identity move appears as a delete followed by an upsert.
 
-The journal orders changes by recording sequence so backfilled messages can have older message times. PostgreSQL sequence numbers can skip values. The feed covers message inserts, deletes and changes to text, sender, time, direction, media type, filename, context, star and forwarding flags. It omits standalone reaction, vote and attachment path changes. It retains IDs and times after individual deletions without keeping message text. Monitor storage growth. Purging the last account partition clears the journal and invalidates old stream IDs. After restoring a backup, rebuild the consumer's baseline.
+The journal orders changes by recording sequence so backfilled messages can have older message times. PostgreSQL sequence numbers can skip values. The feed covers message inserts, deletes and changes to text, sender, time, direction, media type, filename, context, star and forwarding flags. Changed reactions and observed votes publish an upsert for the existing parent message. Attachment path changes alone are omitted. It retains IDs and times after individual deletions without keeping message text. Monitor storage growth. Purging the last account partition clears the journal and invalidates old stream IDs. After restoring a backup, rebuild the consumer's baseline.
 
 ## Other MCP tools
 
@@ -94,7 +94,7 @@ Protocol checks against whatsmeow revision `6986d8707c02` included `group.go` (`
 
 ## Search example
 
-Call whatsapp_chat with the following arguments. Omit chat_jid. Use the chat_jid on a match with get_messages to inspect the conversation and reactions.
+Call whatsapp_chat with the following arguments. Omit chat_jid. Matches include stored reactions. Use the chat_jid with get_messages to inspect the conversation.
 
 ```json
 {"action":"search_messages","device_id":"main","search":"invoice","limit":20,"offset":0,"media_only":true}
@@ -114,6 +114,8 @@ The [Python helper](../tools/muse_transfer.py) uses the standard library. Run it
 2. Pipe the result's structuredContent JSON privately to standard input of `python3 tools/muse_transfer.py put report.pdf --endpoint https://example.org/mcp`. This stages the file without delivering it. The helper sends 8 MiB binary blocks by default and the server checks the final SHA-256. Use --resume with the original ticket to continue an interrupted upload. See [connector instructions](../tools/MUSE.md) for proxy and block settings.
 3. After confirming the recipient, call `whatsapp_send` with `type=document`, the same phone and device, and `upload_token` set to the ticket's `transfer_token`. This consumes the upload even if sending fails. Check delivery before attempting another send.
 4. To receive a file use `whatsapp_message` with `action=download_media`, `return=transfer`, `device_id`, `phone` and `message_id`. Pipe structuredContent privately to `python3 tools/muse_transfer.py get report.pdf --endpoint https://example.org/mcp`. It refuses to overwrite an existing path and reports the downloaded hash.
+
+Immediate message sends return `structuredContent.message_id`. For an authorized staged document send, keep the upload token private until the result is known. If the send times out, call `whatsapp_send` with `type=document_status` using the same identity, device_id, phone and upload_token. This reads the receipt without sending. While the state is `sending`, wait before polling again. `acknowledged` includes the WhatsApp message ID and does not guarantee delivery to the recipient. If the state is `unknown` or the receipt is unavailable, verify the chat before considering another send. Never automatically retry or restage. Receipts expire 15 minutes after completion and are lost on server restart.
 
 Treat each transfer token as a secret. Anyone holding a download ticket can read that one file once until expiration. Tickets expire after 15 minutes or process restart. They do not check OAuth again at byte transfer time. The final send checks authorization, account, slot, subject and recipient. Keep tickets out of URLs, logs, chat transcripts and shell arguments. The client must support passing structured results to a shell privately. This still needs testing in Muse.
 
