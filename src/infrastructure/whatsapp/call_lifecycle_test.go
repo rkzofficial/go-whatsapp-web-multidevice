@@ -99,3 +99,58 @@ func TestIncomingLifecycleScopeAndSync(t *testing.T) {
 	require.Contains(t, row.CallMetadata, `"outcome":"connected"`)
 	require.Contains(t, row.CallMetadata, `"source":"sync"`)
 }
+
+func TestLikelyMissedWindow(t *testing.T) {
+	for _, tc := range []struct {
+		secs         int
+		reason, want string
+	}{
+		{-1, "", ""}, {0, "", ""}, {4, "", ""}, {29, "", ""}, {30, "", "likely_missed"},
+		{34, "", "likely_missed"}, {46, "", "likely_missed"}, {60, "", "likely_missed"}, {61, "", ""},
+		{46, "timeout", ""}, {46, "hangup", ""}, {46, "other", ""}, {46, "missed", "missed"},
+	} {
+		var info call.CallMetadata
+		transitionCall(&info, EventTypeCallTerminate, tc.reason, time.Duration(tc.secs)*time.Second)
+		require.Equal(t, tc.want, info.Outcome, "seconds=%d reason=%s", tc.secs, tc.reason)
+	}
+	for _, info := range []call.CallMetadata{{AutoRejected: true}, {Source: "sync", Outcome: "connected"}, {Source: "lifecycle", Outcome: "accepted"}, {Source: "lifecycle", Outcome: "rejected"}, {Source: "lifecycle", Outcome: "missed"}, {Source: "lifecycle"}} {
+		require.Empty(t, transitionCall(&info, EventTypeCallTerminate, "", 46*time.Second))
+	}
+}
+
+func TestLikelyMissedCorrection(t *testing.T) {
+	quietLog(t)
+	repo := eventTestStore(t)
+	me := types.NewADJID("15550100000", 0, 2)
+	peer := types.NewJID("15550100001", types.DefaultUserServer)
+	client := &whatsmeow.Client{Store: &store.Device{ID: &me}}
+	slot := NewDeviceInstance("slot", client, repo)
+	ctx := ContextWithDevice(t.Context(), slot)
+	for _, tc := range []struct{ event, want string }{{EventTypeCallAccept, "accepted"}, {EventTypeCallReject, "rejected"}, {EventTypeCallTerminate, "missed"}, {"sync", "connected"}} {
+		meta := types.BasicCallMeta{From: peer, CallCreator: peer, CallID: tc.want, Timestamp: time.Now().UTC().Truncate(time.Second)}
+		offer := &events.CallOffer{BasicCallMeta: meta}
+		require.NoError(t, storeIncomingCall(ctx, repo, offer, false))
+		meta.Timestamp = meta.Timestamp.Add(46 * time.Second)
+		require.Equal(t, "likely_missed", recordCallState(ctx, repo, client, meta, EventTypeCallTerminate, ""))
+		require.Equal(t, "preserved", recordCallState(ctx, repo, client, meta, EventTypeCallTerminate, ""))
+		check := func(want string) {
+			row, err := repo.GetMessageByIDChatAndDevice(me.ToNonAD().String(), peer.String(), "call:"+meta.CallID)
+			require.NoError(t, err)
+			require.NotNil(t, row)
+			var info call.CallMetadata
+			require.NoError(t, json.Unmarshal([]byte(row.CallMetadata), &info))
+			require.Equal(t, want, info.Outcome)
+		}
+		check("likely_missed")
+		if tc.event == "sync" {
+			storeSyncedCall(ctx, repo, client, &waSyncAction.CallLogRecord{CallID: &meta.CallID, StartTime: new(offer.Timestamp.UnixMilli()), CallCreatorJID: new(peer.String()), IsIncoming: new(true), CallResult: waSyncAction.CallLogRecord_CONNECTED.Enum()})
+		} else {
+			reason := ""
+			if tc.event == EventTypeCallTerminate {
+				reason = "missed"
+			}
+			require.Equal(t, tc.want, recordCallState(ctx, repo, client, meta, tc.event, reason))
+		}
+		check(tc.want)
+	}
+}

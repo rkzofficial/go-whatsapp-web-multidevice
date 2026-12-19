@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
 
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/domains/call"
 	storage "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/chatstorage"
@@ -23,10 +24,10 @@ func safeCallReason(raw string) string {
 	}
 }
 
-func transitionCall(info *call.CallMetadata, event, reason string) string {
+func transitionCall(info *call.CallMetadata, event, reason string, elapsed time.Duration) string {
 	// An offer, transient timeout or normal termination is not proof of a miss.
 	if info.AutoRejected || (info.Source != "" && info.Source != "lifecycle") ||
-		(info.Outcome != "" && info.Outcome != "missed") {
+		(info.Outcome != "" && info.Outcome != "missed" && info.Outcome != "likely_missed") {
 		return ""
 	}
 	switch event {
@@ -45,6 +46,12 @@ func transitionCall(info *call.CallMetadata, event, reason string) string {
 		default:
 			if info.Source == "lifecycle" {
 				return ""
+			}
+			// Local heuristic, not a protocol guarantee. Only infer on the first
+			// reasonless termination in the observed unanswered ringing window.
+			// Exclude short hangups, stale events and longer possible conversations.
+			if reason == "" && elapsed >= 30*time.Second && elapsed <= time.Minute {
+				info.Outcome = "likely_missed"
 			}
 		}
 		info.TerminationReason = reason
@@ -83,7 +90,11 @@ func recordCallState(ctx context.Context, repo storage.IChatStorageRepository, c
 		if json.Unmarshal([]byte(row.CallMetadata), &info) != nil || info.CallID != meta.CallID || info.GroupJID != "" {
 			return "unmatched"
 		}
-		content := transitionCall(&info, event, reason)
+		var elapsed time.Duration
+		if !meta.Timestamp.IsZero() && !row.Timestamp.IsZero() {
+			elapsed = meta.Timestamp.Sub(row.Timestamp)
+		}
+		content := transitionCall(&info, event, reason, elapsed)
 		if content == "" {
 			return "preserved"
 		}
