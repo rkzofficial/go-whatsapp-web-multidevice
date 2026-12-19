@@ -3,9 +3,11 @@ package whatsapp
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"time"
 
 	domainChatStorage "github.com/aldinokemal/go-whatsapp-web-multidevice/domains/chatstorage"
@@ -72,10 +74,41 @@ func storeEventChat(ctx context.Context, repo domainChatStorage.ChatEventStore, 
 }
 
 func messageMetadata(message *domainChatStorage.Message, msg *waE2E.Message) {
+	// Album children have independent outer message IDs. Read the inner
+	// content for storage only, without dispatching nested protocol actions.
+	outer := utils.UnwrapMessage(msg)
+	association := outer.GetMessageContextInfo().GetMessageAssociation()
+	if association == nil {
+		association = msg.GetMessageContextInfo().GetMessageAssociation()
+	}
+	if child := outer.GetAssociatedChildMessage().GetMessage(); child != nil {
+		msg = child
+		if message.Content == "" {
+			message.Content = utils.ExtractMessageTextFromProto(child)
+		}
+	}
+	leaf := utils.UnwrapMessage(msg)
+	if association == nil {
+		association = leaf.GetMessageContextInfo().GetMessageAssociation()
+	}
+	albumID := ""
+	if album := leaf.GetAlbumMessage(); album != nil {
+		if message.Content == "" {
+			message.Content = fmt.Sprintf("[Album: %d images, %d videos]", album.GetExpectedImageCount(), album.GetExpectedVideoCount())
+		}
+	} else if association.GetAssociationType() == waE2E.MessageAssociation_MEDIA_ALBUM {
+		albumID = association.GetParentMessageKey().GetID()
+	}
 	message.MediaType, message.Filename, message.URL, message.DirectPath, message.MediaKey,
 		message.FileSHA256, message.FileEncSHA256, message.FileLength = utils.ExtractMediaInfo(msg)
-	message.ContextMetadata = utils.ExtractContextMetadata(msg)
-	if call := utils.UnwrapMessage(msg).GetCallLogMesssage(); call != nil {
+	// Album items can share the same caption and second of arrival. Keep
+	// generated names distinct and stable on redelivery.
+	if (albumID != "" || outer.GetAssociatedChildMessage() != nil) && (message.MediaType == "image" || message.MediaType == "video") {
+		key := sha256.Sum256([]byte(message.ChatJID + "\x00" + message.ID))
+		message.Filename = fmt.Sprintf("%s_%x%s", message.MediaType, key[:12], filepath.Ext(message.Filename))
+	}
+	message.ContextMetadata = utils.ExtractContextMetadataWithAlbum(msg, albumID)
+	if call := leaf.GetCallLogMesssage(); call != nil {
 		outcome := ""
 		if call.CallOutcome != nil {
 			outcome = call.GetCallOutcome().String()
@@ -83,10 +116,10 @@ func messageMetadata(message *domainChatStorage.Message, msg *waE2E.Message) {
 		setCallLog(message, message.ID, "message", outcome, call.IsVideo, call.DurationSecs)
 		return
 	}
-	if message.Content == "" && len(utils.ReplyChoices(utils.UnwrapMessage(msg))) > 0 {
+	if message.Content == "" && len(utils.ReplyChoices(leaf)) > 0 {
 		message.Content = "[Interactive options]"
 	}
-	if ci := utils.ExtractContextInfo(utils.UnwrapMessage(msg)); ci != nil && (ci.IsForwarded != nil || ci.GetForwardingScore() > 0) {
+	if ci := utils.ExtractContextInfo(leaf); ci != nil && (ci.IsForwarded != nil || ci.GetForwardingScore() > 0) {
 		forwarded := ci.GetIsForwarded() || ci.GetForwardingScore() > 0
 		message.Forwarded = &forwarded
 	}
