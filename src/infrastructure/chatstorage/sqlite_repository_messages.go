@@ -284,7 +284,7 @@ func (r *SQLRepository) StoreReaction(reaction *domainChatStorage.Reaction) erro
 	if err != nil {
 		return err
 	}
-	return r.commitRelatedChange(context.Background(), tx, result, reaction.DeviceID, reaction.ChatJID, reaction.MessageID)
+	return r.commitRelatedChange(context.Background(), tx, result, reaction.DeviceID, reaction.ChatJID, reaction.MessageID, "reaction")
 }
 
 func (r *SQLRepository) filteredMessagesQuery(filter *domainChatStorage.MessageFilter, count bool) (sqlTemplate, []any, error) {

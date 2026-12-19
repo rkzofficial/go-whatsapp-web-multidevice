@@ -50,7 +50,7 @@ func (r *SQLRepository) ObserveVote(ctx context.Context, device, jid, id, voter 
 	if err != nil {
 		return err
 	}
-	return r.commitRelatedChange(ctx, tx, result, device, jid, id)
+	return r.commitRelatedChange(ctx, tx, result, device, jid, id, "poll_vote")
 }
 func (r *SQLRepository) pollResults(ctx context.Context, device string, q chat.ArchiveQuery, options []storage.PollOption) (*chat.PollResults, error) {
 	rows, err := r.db.QueryContext(ctx, r.bind(`SELECT voter,hashes FROM muse_votes WHERE device_id=? AND chat_jid=? AND poll_message_id=? AND hashes<>'[]' ORDER BY voter`).text, device, q.ChatJID, q.MessageID)

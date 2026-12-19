@@ -134,6 +134,15 @@ func (r *SQLRepository) MessageChanges(ctx context.Context, device, since string
 		if err := rows.Scan(&item.Sequence, &item.Operation, &item.ChatJID, &item.MessageID, &item.MessageTime, &item.RecordedMS); err != nil {
 			return page, err
 		}
+		// Keep the public operation compatible with existing checkpoint consumers.
+		switch item.Operation {
+		case "reaction", "poll_vote":
+			item.ChangeKind, item.Operation = item.Operation, "upsert"
+		case "delete":
+			item.ChangeKind = "delete"
+		default:
+			item.ChangeKind = "message"
+		}
 		if !r.postgres && item.Sequence != seq+1 {
 			return page, errors.New("change history interrupted")
 		}
@@ -156,7 +165,7 @@ func (r *SQLRepository) MessageChanges(ctx context.Context, device, since string
 
 // commitRelatedChange publishes an upsert for an existing parent in the same
 // transaction as its reaction or vote. Match the message triggers' lock order.
-func (r *SQLRepository) commitRelatedChange(ctx context.Context, tx *sql.Tx, result sql.Result, device, jid, id string) error {
+func (r *SQLRepository) commitRelatedChange(ctx context.Context, tx *sql.Tx, result sql.Result, device, jid, id, kind string) error {
 	n, err := result.RowsAffected()
 	if err != nil {
 		return err
@@ -179,12 +188,12 @@ func (r *SQLRepository) commitRelatedChange(ctx context.Context, tx *sql.Tx, res
 		if _, err = r.bind("INSERT INTO muse_streams VALUES(?,gen_random_uuid()::text,0) ON CONFLICT DO NOTHING").execContext(ctx, tx, device); err != nil {
 			return err
 		}
-		_, err = r.bind("INSERT INTO muse_changes VALUES(?,nextval('muse_change_seq'),'upsert',?,?,?,?)").execContext(ctx, tx, device, jid, id, stamp, time.Now().UnixMilli())
+		_, err = r.bind("INSERT INTO muse_changes VALUES(?,nextval('muse_change_seq'),?,?,?,?,?)").execContext(ctx, tx, device, kind, jid, id, stamp, time.Now().UnixMilli())
 	} else {
 		if _, err = r.bind("INSERT INTO muse_streams VALUES(?,lower(hex(randomblob(16))),1) ON CONFLICT(device_id) DO UPDATE SET seq=seq+1").execContext(ctx, tx, device); err != nil {
 			return err
 		}
-		_, err = r.bind("INSERT INTO muse_changes SELECT device_id,seq,'upsert',?,?,?,? FROM muse_streams WHERE device_id=?").execContext(ctx, tx, jid, id, stamp, time.Now().UnixMilli(), device)
+		_, err = r.bind("INSERT INTO muse_changes SELECT device_id,seq,?,?,?,?,? FROM muse_streams WHERE device_id=?").execContext(ctx, tx, kind, jid, id, stamp, time.Now().UnixMilli(), device)
 	}
 	if err != nil {
 		return err

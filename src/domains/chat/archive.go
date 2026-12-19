@@ -33,6 +33,7 @@ type ListObservation struct {
 }
 
 type MessageChange struct {
+	ChangeKind  string `json:"change_kind"`
 	Sequence    int64  `json:"sequence"`
 	Operation   string `json:"operation"`
 	ChatJID     string `json:"chat_jid"`

@@ -424,7 +424,11 @@ func handleReceipt(ctx context.Context, evt *events.Receipt, deviceID string, cl
 }
 
 func handleAppState(ctx context.Context, evt *events.AppState, deviceID string, client *whatsmeow.Client) {
-	log.Debugf("App state event: %+v / %+v", evt.Index, evt.SyncActionValue)
+	// Whatsmeow emits raw SET mutations before typed events. Record only
+	// their shape so missing Star dispatch can be distinguished from no patch.
+	if evt.GetStarAction() != nil || (len(evt.Index) > 0 && evt.Index[0] == appstate.IndexStar) {
+		logrus.WithFields(logrus.Fields{"typed_index": len(evt.Index) >= 5 && evt.Index[0] == appstate.IndexStar, "explicit_value": evt.GetStarAction() != nil && evt.GetStarAction().Starred != nil}).Info("Star mutation received")
+	}
 
 	if isLabelAppState(evt) {
 		go func(e *events.AppState, c *whatsmeow.Client) {

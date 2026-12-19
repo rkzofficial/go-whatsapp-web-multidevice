@@ -238,6 +238,18 @@ func (r *Transfers) finishSend(key string, who transferOwner, id string) {
 }
 
 func (r *Transfers) documentStatus(key string, who transferOwner) *mcpg.CallToolResult {
+	// Read the live ticket first. claim publishes its receipt under the same
+	// lock before dropping the ticket, so a concurrent send cannot fall in a gap.
+	if t := r.lock(key, true); t != nil {
+		defer t.Unlock()
+		if t.owner == who {
+			state := "uploading"
+			if t.offset == t.size {
+				state = "staged"
+			}
+			return mcpg.NewToolResultStructured(map[string]string{"state": state}, "Document upload: "+state+". No send has claimed this ticket.")
+		}
+	}
 	v, ok := r.receipts.Load(key)
 	if !ok || v.(sendReceipt).owner != who {
 		return mcpg.NewToolResultError("Receipt unavailable. Verify the chat before considering another send.")

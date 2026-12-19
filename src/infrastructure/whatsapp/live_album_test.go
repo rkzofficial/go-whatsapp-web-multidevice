@@ -35,12 +35,19 @@ func TestLiveGroupAlbumJournal(t *testing.T) {
 			AssociationType: waE2E.MessageAssociation_MEDIA_ALBUM.Enum(), ParentMessageKey: &waCommon.MessageKey{ID: new("album")},
 		}}, AssociatedChildMessage: &waE2E.FutureProofMessage{Message: inner}}
 	}
-	write("album", &waE2E.Message{AlbumMessage: &waE2E.AlbumMessage{ExpectedImageCount: new(uint32(3)), ExpectedVideoCount: new(uint32(1))}})
+	write("album", &waE2E.Message{AlbumMessage: &waE2E.AlbumMessage{ExpectedImageCount: new(uint32(4)), ExpectedVideoCount: new(uint32(2))}})
 	image := child(&waE2E.Message{ImageMessage: &waE2E.ImageMessage{Caption: new("caption"), FileLength: new(uint64(123)), ContextInfo: &waE2E.ContextInfo{IsForwarded: new(true), StanzaID: new("quoted")}}})
 	write("one", image)
 	write("two", child(&waE2E.Message{ImageMessage: &waE2E.ImageMessage{}}))
 	write("three", child(&waE2E.Message{VideoMessage: &waE2E.VideoMessage{}}))
 	write("four", child(&waE2E.Message{ImageMessage: &waE2E.ImageMessage{}}))
+	write("five", child(&waE2E.Message{ImageMessage: &waE2E.ImageMessage{}}))
+	video := &waE2E.VideoMessage{FileLength: new(uint64(7500000)), Mimetype: new("video/mp4")}
+	wrapped := &waE2E.Message{GroupStatusMentionMessage: &waE2E.FutureProofMessage{Message: &waE2E.Message{VideoMessage: video}}}
+	write("six", child(wrapped))
+	write("standalone", &waE2E.Message{VideoMessage: video})
+	write("wrapped", wrapped)
+	write("instant", &waE2E.Message{InstantVideoMessage: video})
 	write("one", image)
 	write("control", &waE2E.Message{SenderKeyDistributionMessage: &waE2E.SenderKeyDistributionMessage{}, MessageContextInfo: &waE2E.MessageContextInfo{}})
 	write("empty", child(nil))
@@ -51,7 +58,7 @@ func TestLiveGroupAlbumJournal(t *testing.T) {
 		require.Equal(t, peer.String(), event.ChatJID)
 		ids = append(ids, event.MessageID)
 	}
-	require.Equal(t, []string{"album", "one", "two", "three", "four"}, ids)
+	require.Equal(t, []string{"album", "one", "two", "three", "four", "five", "six", "standalone", "wrapped", "instant"}, ids)
 	row, err := repo.GetMessageByIDChatAndDevice(device, peer.String(), "one")
 	require.NoError(t, err)
 	require.NotNil(t, row)
@@ -67,5 +74,13 @@ func TestLiveGroupAlbumJournal(t *testing.T) {
 	require.JSONEq(t, `{"album_id":"album","replied_to_id":"quoted"}`, row.ContextMetadata)
 	n, err := repo.GetFilteredMessageCount(&storage.MessageFilter{DeviceID: device, ChatJID: peer.String(), Limit: 25})
 	require.NoError(t, err)
-	require.EqualValues(t, 5, n)
+	require.EqualValues(t, 10, n)
+	for _, id := range []string{"six", "standalone", "wrapped", "instant"} {
+		saved, err := repo.GetMessageByIDChatAndDevice(device, peer.String(), id)
+		require.NoError(t, err)
+		require.NotNil(t, saved)
+		require.Equal(t, "video", saved.MediaType)
+		require.EqualValues(t, 7500000, saved.FileLength)
+	}
+	require.NotNil(t, wrapped.GetGroupStatusMentionMessage())
 }

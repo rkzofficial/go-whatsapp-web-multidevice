@@ -94,6 +94,18 @@ func TestTransfer(t *testing.T) {
 		}
 	}
 	token := issue()
+	status := func(recipient, want string) {
+		t.Helper()
+		result, err := h.handleSend(ctx, callReq(map[string]any{"type": "document_status", "phone": recipient, "upload_token": token}))
+		require.NoError(t, err)
+		if want == "" {
+			require.True(t, result.IsError)
+			return
+		}
+		require.False(t, result.IsError)
+		require.Equal(t, map[string]string{"state": want}, result.StructuredContent)
+	}
+	status(phone, "uploading")
 	check("", 404, 0, false)
 	check(token, 204, 0, false)
 	sendFile := func(phone string, fail bool) {
@@ -109,9 +121,13 @@ func TestTransfer(t *testing.T) {
 	run("PUT", token, 0, payload[:3000000], 200)
 	run("PUT", token, 0, payload[:1], 409)
 	check(token, 204, 3000000, false)
+	status(phone, "uploading")
 	sendFile(phone, true)
 	run("PUT", token, 3000000, payload[3000000:], 200)
 	check(token, 204, len(payload), true)
+	status(phone, "staged")
+	status("15550109999", "")
+	status(phone, "staged")
 	sendFile("15550109999", true)
 	_, _, err = r.claim(token, transferOwner{})
 	require.Error(t, err)
@@ -138,6 +154,7 @@ func TestTransfer(t *testing.T) {
 	entry.expires = time.Now().Add(-time.Minute)
 	entry.Unlock()
 	check(token, 404, 0, false)
+	status(phone, "")
 	run("PUT", token, 0, []byte("a"), 404)
 	prev := config.PathMedia
 	config.PathMedia = t.TempDir()
@@ -153,6 +170,7 @@ func TestTransfer(t *testing.T) {
 	}
 	token = download()
 	check(token, 404, 0, false)
+	status(phone, "")
 	run("PUT", token, 0, []byte("a"), 404)
 	require.Equal(t, payload, run("GET", token, 0, nil, 200))
 	run("GET", token, 0, nil, 404)

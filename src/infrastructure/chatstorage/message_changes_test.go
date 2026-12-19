@@ -25,6 +25,7 @@ func testChanges(t *testing.T, r *SQLRepository) {
 	first, err := r.MessageChanges(ctx, "a", "beginning", 25)
 	require.NoError(t, err)
 	require.Len(t, first.Changes, 1)
+	require.Equal(t, "message", first.Changes[0].ChangeKind)
 	require.Equal(t, stamp.Format(time.RFC3339), first.Changes[0].MessageTime)
 	_, err = r.MessageChanges(ctx, "b", first.Next, 25)
 	require.Error(t, err)
@@ -46,6 +47,7 @@ func testChanges(t *testing.T, r *SQLRepository) {
 	require.Len(t, p.Changes, 1)
 	require.False(t, p.More)
 	require.Equal(t, "delete", p.Changes[0].Operation)
+	require.Equal(t, "delete", p.Changes[0].ChangeKind)
 	snapshot, err := r.MessageChanges(ctx, "a", "", 25)
 	require.NoError(t, err)
 	require.Equal(t, p.Next, snapshot.Next)
@@ -94,7 +96,8 @@ func testRelatedChanges(t *testing.T, r *SQLRepository) {
 	page, err := r.MessageChanges(ctx, "a", start.Next, 25)
 	require.NoError(t, err)
 	require.Len(t, page.Changes, 4)
-	for _, c := range page.Changes {
+	for i, c := range page.Changes {
+		require.Equal(t, []string{"reaction", "reaction", "poll_vote", "poll_vote"}[i], c.ChangeKind)
 		require.Equal(t, "one", c.ChatJID)
 		require.Equal(t, "shared", c.MessageID)
 		require.Equal(t, "upsert", c.Operation)

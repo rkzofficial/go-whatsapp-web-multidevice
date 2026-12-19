@@ -81,15 +81,30 @@ func messageMetadata(message *domainChatStorage.Message, msg *waE2E.Message) {
 	if association == nil {
 		association = msg.GetMessageContextInfo().GetMessageAssociation()
 	}
-	if child := outer.GetAssociatedChildMessage().GetMessage(); child != nil {
-		msg = child
-		if message.Content == "" {
-			message.Content = utils.ExtractMessageTextFromProto(child)
+	leaf := outer
+	for range 4 {
+		child := leaf.GetAssociatedChildMessage().GetMessage()
+		if child == nil {
+			child = leaf.GetGroupStatusMentionMessage().GetMessage()
+		}
+		if child == nil {
+			break
+		}
+		leaf = utils.UnwrapMessage(child)
+		if association == nil {
+			association = leaf.GetMessageContextInfo().GetMessageAssociation()
 		}
 	}
-	leaf := utils.UnwrapMessage(msg)
-	if association == nil {
-		association = leaf.GetMessageContextInfo().GetMessageAssociation()
+	// Normalize the alternate video envelope for storage only. Keep the live
+	// event untouched for webhooks and do not dispatch nested control actions.
+	if video := leaf.GetInstantVideoMessage(); video != nil && leaf.GetVideoMessage() == nil {
+		leaf = &waE2E.Message{VideoMessage: video, MessageContextInfo: leaf.GetMessageContextInfo()}
+	}
+	if leaf != outer {
+		msg = leaf
+		if message.Content == "" {
+			message.Content = utils.ExtractMessageTextFromProto(leaf)
+		}
 	}
 	albumID := ""
 	if album := leaf.GetAlbumMessage(); album != nil {
