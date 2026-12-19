@@ -116,7 +116,9 @@ class TransferTest(unittest.TestCase):
                 reply.status = 200
             return reply
         conn.getresponse.side_effect = respond
-        self.assertTrue(helper.transfer(self.endpoint, "put", self.path, ticket, resume=True)["staged"])
+        result = helper.transfer(self.endpoint, "put", self.path, ticket, resume=True)
+        self.assertTrue(result["staged"])
+        self.assertEqual(result["starting_offset"], 400)
         self.assertEqual(conn.request.call_count, 2)
         self.path.write_bytes(b"x" * len(self.data))
         with self.assertRaises(ValueError):

@@ -53,3 +53,11 @@ python3 muse_compare.py --adapter muse_adapter --device main --minutes 60
 This separate read-only observer takes a fresh MCP checkpoint and wacli arrival sequence. It reads new event keys and timestamps into memory, never reads message bodies, and never touches the shadow inbox. It waits another 30 seconds to match late arrivals. A 25-second poll returns early on a change. The server checks roughly once per second during that wait.
 
 Report only the aggregate result. Matching uses exact chat and message IDs. An upsert can be an edit. Different phone and linked identities, clock skew, reactions and the small gap between starting checkpoints can also produce unmatched counts. The report separates repeated upserts, deletes and synthetic call updates. No activity gives insufficient evidence of parity.
+
+### Reading the comparison report
+
+The top-level matched and unmatched counts include direct messages (phone or linked identities) and groups. The dm and group sections show their individual results. The excluded_events section counts bot, newsletter and other non-chat rows separately for each source. Those counts are raw events, while matched counts use unique keys. Zero observed groups leaves group delivery untested.
+
+Each recorded_delta_seconds summary measures the MCP recording timestamp minus the wacli arrival timestamp for matched keys. Account for clock skew and wacli's whole-second precision. poll_seconds includes idle waiting. Neither metric measures notification delivery. Partial snapshots go to stderr every five minutes during a long run. The final JSON goes to stdout after settling. A sandbox restart requires a new run. Keep incomplete windows separate.
+
+For resumed uploads the final JSON includes starting_offset in bytes. A value equal to file_size means the entire file was already staged. For whatsapp_chat.list_calls, use limit=50 or up to 100 and increase offset by the number of rows received until reaching pagination.total. Preserve an absent outcome as unknown. Do not classify an empty outcome as missed.

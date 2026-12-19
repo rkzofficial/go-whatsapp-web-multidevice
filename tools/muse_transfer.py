@@ -94,7 +94,10 @@ def transfer(endpoint, op, path, ticket, *, block_size=UPLOAD_BLOCK, timeout=40,
     conn = connection(url.netloc, timeout)
     try:
         offset = upload_offset(conn, ticket) if resume else 0
-        return stream(conn, op, path, ticket, block_size, offset)
+        result = stream(conn, op, path, ticket, block_size, offset)
+        if resume:
+            result["starting_offset"] = offset
+        return result
     finally:
         conn.close()
 
