@@ -39,3 +39,28 @@ class WatchTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 await watcher.poll(db, "main", client)
             self.assertEqual(db.execute("select checkpoint from positions").fetchone()[0], "abc:4")
+
+    async def test_forward_only_comparison(self):
+        import sqlite3
+        import time
+        from muse_compare import compare, summarize
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.executescript("""
+            CREATE TABLE message_arrivals(sequence INTEGER PRIMARY KEY,chat_jid,msg_id,recorded_at);
+            CREATE TABLE arrival_state(id,floor);
+            INSERT INTO arrival_state VALUES(1,0);
+            INSERT INTO message_arrivals VALUES(1,'chat','before',0);
+        """)
+        async def client(name, args):
+            if args["action"] == "message_checkpoint":
+                return {"next_checkpoint": "abc:1"}
+            self.assertEqual(args["since"], "abc:1")
+            db.execute("INSERT INTO message_arrivals VALUES(2,'chat','match',?)", (time.time()-2,))
+            changes = [dict(chat_jid="chat", message_id=mid, recorded_ms=(time.time()-2)*1000,
+                            operation="upsert") for mid in ["match", "match", "call:test", "only"]]
+            return dict(changes=changes, has_more=False, next_checkpoint="abc:5")
+        report = await compare(client, db, "main", 0, 0)
+        self.assertEqual(report, dict(matched=1, wacli_only=0, mcp_only=1, synthetic_call_updates=1,
+                                      repeated_upserts=1, deletes=0))
+        self.assertEqual(summarize({"pair": 1}, {"pair": 4, "late": 4}, 2, 0, 0, 0)["matched"], 1)

@@ -28,11 +28,7 @@ def connect(path):
     return db
 
 
-async def poll(db, device, call_tool, wait=25):
-    current = db.execute("SELECT checkpoint FROM positions WHERE device=?", (device,)).fetchone()
-    since = current[0] if current else "beginning"
-    result = await call_tool("whatsapp_chat", dict(
-        device_id=device, action="message_changes", since=since, limit=100, wait_seconds=wait))
+def structured(result):
     if isinstance(result, dict) and "result" in result:
         result = result["result"]
     if isinstance(result, dict):
@@ -43,6 +39,15 @@ async def poll(db, device, call_tool, wait=25):
         if getattr(result, "isError", False):
             raise ValueError("tool error")
         page = result.structuredContent
+    return page
+
+
+async def poll(db, device, call_tool, wait=25):
+    current = db.execute("SELECT checkpoint FROM positions WHERE device=?", (device,)).fetchone()
+    since = current[0] if current else "beginning"
+    result = await call_tool("whatsapp_chat", dict(
+        device_id=device, action="message_changes", since=since, limit=100, wait_seconds=wait))
+    page = structured(result)
     changes, cursor = page["changes"], page["next_checkpoint"]
     if not isinstance(changes, list) or not isinstance(page["has_more"], bool):
         raise ValueError("invalid response")

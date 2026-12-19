@@ -52,6 +52,7 @@ type transfer struct {
 func RegisterTransfers(app *fiber.App, path string) *Transfers {
 	r := &Transfers{path: path}
 	app.Put(path, middleware.BrowserOriginGuard(), middleware.RejectCompressedBody(), r.put)
+	app.Head(path, middleware.BrowserOriginGuard(), r.uploadStatus)
 	app.Get(path, r.get)
 	app.Hooks().OnPostShutdown(func(error) error {
 		r.entries.Range(func(k, v any) bool { t := v.(*transfer); t.Lock(); r.drop(k.(string), t); t.Unlock(); return true })
@@ -70,8 +71,14 @@ func (r *Transfers) issue(t *transfer) *mcpg.CallToolResult {
 	if t.digest != nil {
 		method = "PUT"
 	}
-	return mcpg.NewToolResultStructured(map[string]any{"path": r.path, "method": method, "transfer_token": token, "expires_at": t.expires.UTC().Format(time.RFC3339), "filename": t.filename, "file_size": t.size},
-		"Use HTTPS on the MCP host with X-Transfer-Token. Never put the token in a URL or logs. GET is single-use. PUT raw blocks with Upload-Offset starting at 0, then send type=document with upload_token and the same phone.")
+	details := map[string]any{"path": r.path, "method": method, "transfer_token": token, "expires_at": t.expires.UTC().Format(time.RFC3339), "filename": t.filename, "file_size": t.size}
+	if method == "PUT" {
+		details["sha256"] = t.expected
+		details["max_block_bytes"] = config.WhatsappSettingMaxVideoSize
+		details["recommended_block_bytes"] = min(int64(8<<20), config.WhatsappSettingMaxVideoSize)
+	}
+	return mcpg.NewToolResultStructured(details,
+		"Use HTTPS on the MCP host with X-Transfer-Token. Never put the token in a URL or logs. GET is single-use. PUT raw blocks with Upload-Offset starting at 0. HEAD with the upload token returns Upload-Offset and Upload-Complete. After recipient confirmation send type=document with upload_token and the same phone.")
 }
 func (r *Transfers) drop(key string, t *transfer) {
 	r.entries.Delete(key)
@@ -109,6 +116,19 @@ func (r *Transfers) prepare(req mcpg.CallToolRequest, who transferOwner) *mcpg.C
 		return mcpg.NewToolResultError("provide a base filename, positive document size within WhatsApp's limit and hexadecimal SHA-256")
 	}
 	return r.issue(&transfer{owner: who, filename: name, size: size, expected: sum, digest: sha256.New()})
+}
+
+// HEAD is upload-only. Never consume a download ticket on a status probe.
+func (r *Transfers) uploadStatus(c fiber.Ctx) error {
+	c.Set("Cache-Control", "private, no-store")
+	t := r.lock(c.Get("X-Transfer-Token"), true)
+	if t == nil {
+		return c.SendStatus(404)
+	}
+	defer t.Unlock()
+	c.Set("Upload-Offset", strconv.FormatInt(t.offset, 10))
+	c.Set("Upload-Complete", strconv.FormatBool(t.offset == t.size))
+	return c.SendStatus(204)
 }
 func (r *Transfers) put(c fiber.Ctx) error {
 	key := c.Get("X-Transfer-Token")

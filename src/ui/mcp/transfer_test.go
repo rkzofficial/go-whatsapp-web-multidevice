@@ -77,7 +77,25 @@ func TestTransfer(t *testing.T) {
 		require.False(t, res.IsError, resultText(t, res))
 		return res.StructuredContent.(map[string]any)["transfer_token"].(string)
 	}
+	check := func(token string, status, offset int, complete bool) {
+		t.Helper()
+		req := httptest.NewRequest("HEAD", "/mcp/transfer", nil)
+		req.Header.Set("X-Transfer-Token", token)
+		res, err := app.Test(req)
+		require.NoError(t, err)
+		defer res.Body.Close()
+		require.Equal(t, status, res.StatusCode)
+		require.Contains(t, res.Header.Get("Cache-Control"), "no-store")
+		if status == 204 {
+			require.Equal(t, fmt.Sprint(offset), res.Header.Get("Upload-Offset"))
+			require.Equal(t, fmt.Sprint(complete), res.Header.Get("Upload-Complete"))
+		} else {
+			require.Empty(t, res.Header.Get("Upload-Offset"))
+		}
+	}
 	token := issue()
+	check("", 404, 0, false)
+	check(token, 204, 0, false)
 	sendFile := func(phone string, fail bool) {
 		res, err := h.handleSend(ctx, callReq(map[string]any{"type": "document", "phone": phone, "upload_token": token}))
 		require.NoError(t, err)
@@ -87,14 +105,17 @@ func TestTransfer(t *testing.T) {
 	run("PUT", "", 0, []byte("a"), 404)
 	run("PUT", token, 0, payload[:3000000], 200)
 	run("PUT", token, 0, payload[:1], 409)
+	check(token, 204, 3000000, false)
 	sendFile(phone, true)
 	run("PUT", token, 3000000, payload[3000000:], 200)
+	check(token, 204, len(payload), true)
 	sendFile("15550109999", true)
 	_, _, err = r.claim(token, transferOwner{})
 	require.Error(t, err)
 	require.Nil(t, probe.data)
 	sendFile(phone, false)
 	require.Equal(t, payload, probe.data)
+	check(token, 404, 0, false)
 	sendFile(phone, true)
 	token = issue()
 	run("PUT", token, 0, payload[:3000000], 200)
@@ -104,6 +125,7 @@ func TestTransfer(t *testing.T) {
 	entry := r.lock(token, true)
 	entry.expires = time.Now().Add(-time.Minute)
 	entry.Unlock()
+	check(token, 404, 0, false)
 	run("PUT", token, 0, []byte("a"), 404)
 	prev := config.PathMedia
 	config.PathMedia = t.TempDir()
@@ -118,6 +140,7 @@ func TestTransfer(t *testing.T) {
 		return res.StructuredContent.(map[string]any)["transfer_token"].(string)
 	}
 	token = download()
+	check(token, 404, 0, false)
 	run("PUT", token, 0, []byte("a"), 404)
 	require.Equal(t, payload, run("GET", token, 0, nil, 200))
 	run("GET", token, 0, nil, 404)
