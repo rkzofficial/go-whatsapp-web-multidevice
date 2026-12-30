@@ -10,9 +10,9 @@ import os
 import pathlib
 import re
 import secrets
+import shutil
 import socket
 import sqlite3
-import shutil
 import subprocess
 import tempfile
 import time
@@ -34,17 +34,17 @@ class Shared(unittest.TestCase):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             self.port = s.getsockname()[1]
-        self.env = dict(
-            PATH=os.environ["PATH"],
-            HOME=tmp.name,
-            APP_HOST="127.0.0.1",
-            APP_PORT=str(self.port),
-            APP_BASIC_AUTH="owner:" + self.password,
-            APP_STATICS_REQUIRE_AUTH="true",
-            APP_UI_ENABLED="false",
-            MCP_OAUTH_ENABLED="true",
-            MCP_OAUTH_ISSUER_URL=ORIGIN,
-        )
+        self.env = {
+            "PATH": os.environ["PATH"],
+            "HOME": tmp.name,
+            "APP_HOST": "127.0.0.1",
+            "APP_PORT": str(self.port),
+            "APP_BASIC_AUTH": "owner:" + self.password,
+            "APP_STATICS_REQUIRE_AUTH": "true",
+            "APP_UI_ENABLED": "false",
+            "MCP_OAUTH_ENABLED": "true",
+            "MCP_OAUTH_ISSUER_URL": ORIGIN,
+        }
         self.process = None
         self.addCleanup(self.stop)
         self.basic = (
@@ -123,12 +123,12 @@ class Shared(unittest.TestCase):
         client = self.request(
             "/oauth/register",
             json.dumps(
-                dict(
-                    client_name="Fixture",
-                    redirect_uris=[redirect],
-                    application_type="web",
-                    token_endpoint_auth_method="none",
-                )
+                {
+                    "client_name": "Fixture",
+                    "redirect_uris": [redirect],
+                    "application_type": "web",
+                    "token_endpoint_auth_method": "none",
+                }
             ),
             status=201,
         )["client_id"]
@@ -138,14 +138,14 @@ class Shared(unittest.TestCase):
             .rstrip(b"=")
             .decode()
         )
-        args = dict(
-            client_id=client,
-            response_type="code",
-            redirect_uri=redirect,
-            code_challenge=challenge,
-            code_challenge_method="S256",
-            resource=ORIGIN + "/mcp",
-        )
+        args = {
+            "client_id": client,
+            "response_type": "code",
+            "redirect_uri": redirect,
+            "code_challenge": challenge,
+            "code_challenge_method": "S256",
+            "resource": ORIGIN + "/mcp",
+        }
         page = self.request(
             "/oauth/authorize", dict(args, username=login, password=password)
         )
@@ -176,26 +176,26 @@ class Shared(unittest.TestCase):
         )
         tokens = self.request(
             "/oauth/token",
-            dict(
-                grant_type="authorization_code",
-                client_id=client,
-                code=code,
-                code_verifier=verifier,
-                redirect_uri=redirect,
-            ),
+            {
+                "grant_type": "authorization_code",
+                "client_id": client,
+                "code": code,
+                "code_verifier": verifier,
+                "redirect_uri": redirect,
+            },
         )
         return client, tokens
 
     def status(self, tokens, slot, expected=200, action="status", **kwargs):
-        body = dict(
-            jsonrpc="2.0",
-            id=1,
-            method="tools/call",
-            params=dict(
-                name="whatsapp_app" if action == "status" else "whatsapp_chat",
-                arguments=dict(action=action, device_id=slot, **kwargs),
-            ),
-        )
+        body = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "tools/call",
+            "params": {
+                "name": "whatsapp_app" if action == "status" else "whatsapp_chat",
+                "arguments": dict(action=action, device_id=slot, **kwargs),
+            },
+        }
         r = self.request(
             "/mcp",
             json.dumps(body),
@@ -228,7 +228,7 @@ class Shared(unittest.TestCase):
         header = reader.read(2)
         self.assertEqual(header[0], 129)
         self.assertEqual(
-            json.loads(reader.read(header[1])), dict(connected=False, linked=False)
+            json.loads(reader.read(header[1])), {"connected": False, "linked": False}
         )
         return reader
 
@@ -239,7 +239,7 @@ class Shared(unittest.TestCase):
         self.start()
         self.request(
             "/devices",
-            json.dumps(dict(device_id="owner-slot")),
+            json.dumps({"device_id": "owner-slot"}),
             {"Authorization": self.basic},
         )
         client, old = self.oauth("owner", self.password, "owner-slot")
@@ -282,11 +282,11 @@ class Shared(unittest.TestCase):
         )
         rotated = self.request(
             "/oauth/token",
-            dict(
-                grant_type="refresh_token",
-                client_id=client,
-                refresh_token=old["refresh_token"],
-            ),
+            {
+                "grant_type": "refresh_token",
+                "client_id": client,
+                "refresh_token": old["refresh_token"],
+            },
         )
         self.assertEqual(
             self.status(rotated, "owner-slot", action="message_checkpoint")[
@@ -298,13 +298,13 @@ class Shared(unittest.TestCase):
         self.request("/portal", cookies=admin)
         self.request(
             "/portal/login",
-            dict(login="owner", password=self.password),
+            {"login": "owner", "password": self.password},
             cookies=admin,
             status=204,
         )
         self.request(
             "/portal/admin",
-            dict(action="invite", login="blocked"),
+            {"action": "invite", "login": "blocked"},
             {"Origin": "https://other.example"},
             403,
             admin,
@@ -314,26 +314,26 @@ class Shared(unittest.TestCase):
         for login in ("alice", "bob"):
             password = secrets.token_urlsafe(22)
             ticket = self.request(
-                "/portal/admin", dict(action="invite", login=login), cookies=admin
+                "/portal/admin", {"action": "invite", "login": login}, cookies=admin
             )["invite"]
             jar = {}
             self.request("/portal", cookies=jar)
             self.request(
                 "/portal/enroll",
-                dict(login=login, invite=ticket, password=password),
+                {"login": login, "invite": ticket, "password": password},
                 cookies=jar,
                 status=204,
             )
             self.request(
                 "/portal/login",
-                dict(login=login, password=password),
+                {"login": login, "password": password},
                 cookies=jar,
                 status=204,
             )
             self.assertEqual(self.request("/portal/me", cookies=jar)["login"], login)
             self.request(
                 "/portal/admin",
-                dict(action="disable", login="owner"),
+                {"action": "disable", "login": "owner"},
                 cookies=jar,
                 status=403,
             )
@@ -387,7 +387,7 @@ class Shared(unittest.TestCase):
         )
         stream = self.stream(guests[0][0])
         self.request(
-            "/portal/admin", dict(action="disable", login="alice"), cookies=admin
+            "/portal/admin", {"action": "disable", "login": "alice"}, cookies=admin
         )
         self.assertIn(stream.read(1), [b"", b"\x88"])
         jar, cid, token = guests[0]
@@ -395,11 +395,11 @@ class Shared(unittest.TestCase):
         self.request("/portal/status", cookies=jar, status=403)
         self.request(
             "/oauth/token",
-            dict(
-                grant_type="refresh_token",
-                client_id=cid,
-                refresh_token=token["refresh_token"],
-            ),
+            {
+                "grant_type": "refresh_token",
+                "client_id": cid,
+                "refresh_token": token["refresh_token"],
+            },
             status=400,
         )
         self.assertFalse(
@@ -417,12 +417,15 @@ class Shared(unittest.TestCase):
             self.status(rotated, "owner-slot")["structuredContent"]["is_connected"]
         )
 
-        self.request("/portal/admin", dict(action="revoke", login="bob"), cookies=admin)
+        self.request(
+            "/portal/admin", {"action": "revoke", "login": "bob"}, cookies=admin
+        )
         self.status(guests[1][2], "main", 401)
         self.stop()
         self.env = original
         refusal = subprocess.run(
             [candidate, "rest"],
+            check=False,
             cwd=self.root,
             env=self.env,
             stdout=subprocess.DEVNULL,
