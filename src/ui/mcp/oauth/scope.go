@@ -80,3 +80,11 @@ func MCPGrant(ctx context.Context) (Grant, bool) {
 	grant, ok := ctx.Value(mcpGrantKey{}).(Grant)
 	return grant, ok
 }
+
+type tenantScopedKey struct{}
+
+// TenantScoped requests must use exact authorized slots, never global aliases.
+func TenantScoped(ctx context.Context) bool {
+	v, _ := ctx.Value(tenantScopedKey{}).(bool)
+	return v
+}

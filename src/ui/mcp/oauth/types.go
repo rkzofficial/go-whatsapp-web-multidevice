@@ -3,6 +3,8 @@ package oauth
 import (
 	"errors"
 	"time"
+
+	"github.com/aldinokemal/go-whatsapp-web-multidevice/pkg/tenancy"
 )
 
 var (
@@ -16,6 +18,9 @@ var (
 type CredentialValidator func(username, password string) bool
 
 type Config struct {
+	// Tenants constrains OAuth only. A nil directory preserves single-owner behavior.
+	// The application must also isolate REST, dashboard, files and workers before enabling shared access.
+	Tenants     *tenancy.Directory
 	IssuerURL   string
 	ResourceURL string
 	StorageURI  string

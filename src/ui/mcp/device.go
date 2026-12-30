@@ -16,11 +16,40 @@ type deviceResolver interface {
 	ResolveDevice(deviceID string) (*whatsapp.DeviceInstance, string, error)
 }
 
+// Only exact slot lookups are safe after a tenant has selected a device.
+// Do not use the global default or attempt to map a phone number to a slot.
+func tenantDevice(ctx context.Context, resolver deviceResolver, id string) *whatsapp.DeviceInstance {
+	grant, ok := oauth.MCPGrant(ctx)
+	exact, hasRegistry := resolver.(interface {
+		GetDevice(string) (*whatsapp.DeviceInstance, bool)
+	})
+	if !ok || !hasRegistry || id == "" || len(grant.Devices) == 0 || !grant.AllowsDevice(id) {
+		return nil
+	}
+	inst, found := exact.GetDevice(id)
+	if !found || inst == nil || inst.ID() != id {
+		return nil
+	}
+	return inst
+}
+
 // resolveDeviceContext returns a context carrying the device a tool call acts
 // on. Priority: explicit device_id argument > device injected by the HTTP
 // layer from the X-Device-Id header (see route.go) > error. Mirrors REST's
 // DeviceMiddleware semantics for MCP handlers.
 func resolveDeviceContext(ctx context.Context, request mcpg.CallToolRequest, resolver deviceResolver) (context.Context, *whatsapp.DeviceInstance, error) {
+	if oauth.TenantScoped(ctx) {
+		id := strings.TrimSpace(request.GetString("device_id", ""))
+		if id == "" {
+			if current, found := whatsapp.DeviceFromContext(ctx); found && current != nil {
+				id = current.ID()
+			}
+		}
+		if inst := tenantDevice(ctx, resolver, id); inst != nil {
+			return whatsapp.ContextWithDevice(ctx, inst), inst, nil
+		}
+		return ctx, nil, errors.New("device unavailable for this account")
+	}
 	ctx, inst, err := resolveRequestedDevice(ctx, request, resolver)
 	if err == nil {
 		if grant, ok := oauth.MCPGrant(ctx); ok && !grant.AllowsDevice(inst.ID()) {

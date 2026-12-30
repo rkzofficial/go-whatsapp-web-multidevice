@@ -85,6 +85,16 @@ func Register(router fiber.Router, dm *whatsapp.DeviceManager, deps Deps) {
 				return ctx
 			}
 			deviceID := strings.TrimSpace(r.Header.Get(middleware.DeviceIDHeader))
+			if oauth.TenantScoped(ctx) {
+				// Never ask the global registry to guess a device or match a phone alias.
+				if grant, ok := oauth.MCPGrant(ctx); ok && deviceID == "" && len(grant.Devices) == 1 {
+					deviceID = grant.Devices[0]
+				}
+				if inst := tenantDevice(ctx, dm, deviceID); inst != nil {
+					return whatsapp.ContextWithDevice(ctx, inst)
+				}
+				return ctx
+			}
 			inst, _, err := dm.ResolveDevice(deviceID)
 			if err != nil {
 				// Leave the context empty; handlers surface a tool error

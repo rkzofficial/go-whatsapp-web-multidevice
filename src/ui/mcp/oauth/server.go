@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aldinokemal/go-whatsapp-web-multidevice/pkg/tenancy"
 	"github.com/gofiber/fiber/v3"
 	"github.com/valyala/fasthttp"
 )
@@ -31,6 +32,7 @@ const (
 )
 
 type Server struct {
+	tenants            *tenancy.Directory
 	issuer             *url.URL
 	resource           *url.URL
 	store              *store
@@ -76,6 +78,9 @@ func New(cfg Config, validateCredential CredentialValidator) (*Server, error) {
 	if validateCredential == nil {
 		return nil, errors.New("MCP OAuth requires a credential validator")
 	}
+	if cfg.Tenants != nil && cfg.DeviceIDs == nil {
+		return nil, errors.New("tenant OAuth requires a device registry")
+	}
 	issuer, err := normalizePublicURL(cfg.IssuerURL, "issuer")
 	if err != nil {
 		return nil, err
@@ -102,6 +107,7 @@ func New(cfg Config, validateCredential CredentialValidator) (*Server, error) {
 		}
 	}
 	return &Server{
+		tenants:            cfg.Tenants,
 		issuer:             issuer,
 		resource:           resource,
 		store:              store,
@@ -205,6 +211,10 @@ func MCPSubject(ctx context.Context) string {
 }
 
 func (s *Server) MCPAuthMiddleware(basic CredentialValidator) fiber.Handler {
+	// Basic auth has no scoped grant and must never bypass tenant checks.
+	if s.tenants != nil {
+		basic = nil
+	}
 	return func(c fiber.Ctx) error {
 		scheme, credentials := splitAuthorization(c.Get(fiber.HeaderAuthorization))
 		switch strings.ToLower(scheme) {
@@ -216,8 +226,23 @@ func (s *Server) MCPAuthMiddleware(basic CredentialValidator) fiber.Handler {
 			if err != nil {
 				return s.mcpUnauthorized(c, basic != nil, true)
 			}
+			grant := ParseScope(principal.Scope)
+			if s.tenants != nil {
+				// Intersect on every request, including legacy wildcard grants and refreshed tokens.
+				allowed := make([]string, 0)
+				for _, id := range s.knownDeviceIDs(principal.Subject) {
+					if grant.AllowsDevice(id) {
+						allowed = append(allowed, id)
+					}
+				}
+				if len(allowed) == 0 {
+					return s.mcpUnauthorized(c, false, true)
+				}
+				grant.Devices = allowed
+				c.Locals(tenantScopedKey{}, true)
+			}
 			c.Locals(mcpSubjectKey{}, principal.Subject)
-			c.Locals(mcpGrantKey{}, ParseScope(principal.Scope))
+			c.Locals(mcpGrantKey{}, grant)
 			return c.Next()
 		case "basic":
 			if basic == nil {
@@ -383,7 +408,7 @@ func (s *Server) authorizePOST(c fiber.Ctx) error {
 	if req.ConsentToken != "" {
 		return s.authorizeConsent(c, req, client)
 	}
-	if !s.validateCredential(req.Username, req.Password) {
+	if !s.validateCredential(req.Username, req.Password) || (s.tenants != nil && !s.tenants.Known(req.Username)) {
 		return s.renderAuthorize(c, fiber.StatusUnauthorized, req, client, "Invalid username or password.")
 	}
 	token, err := s.store.issueConsent(c.Context(), consentTicket{
@@ -408,7 +433,9 @@ func (s *Server) authorizeConsent(c fiber.Ctx, req authorizationRequest, client 
 	if err != nil || !ticket.matches(req) {
 		return expired()
 	}
-	grant, grantErr := s.grantFromForm(c)
+	// The ticket is the only authority for the signed-in subject on this POST.
+	req.Username = ticket.Subject
+	grant, grantErr := s.grantFromForm(c, ticket.Subject)
 	if grantErr != "" {
 		return s.renderAuthorize(c, fiber.StatusBadRequest, req, client, grantErr)
 	}
@@ -534,7 +561,7 @@ func (s *Server) validateAuthorizationRequest(c fiber.Ctx, req *authorizationReq
 }
 
 // grantFromForm reads the permissions and devices ticked on the consent page.
-func (s *Server) grantFromForm(c fiber.Ctx) (Grant, string) {
+func (s *Server) grantFromForm(c fiber.Ctx, subject string) (Grant, string) {
 	args := c.Request().PostArgs()
 	var grant Grant
 	for _, raw := range args.PeekMulti("grant_scope") {
@@ -546,9 +573,12 @@ func (s *Server) grantFromForm(c fiber.Ctx) (Grant, string) {
 		return Grant{}, "Select at least one permission."
 	}
 	if string(args.Peek("all_devices")) == "1" {
+		if s.tenants != nil {
+			return Grant{}, "Select individual devices."
+		}
 		return grant, ""
 	}
-	known := s.knownDeviceIDs()
+	known := s.knownDeviceIDs(subject)
 	grant.Devices = []string{}
 	for _, raw := range args.PeekMulti("grant_device") {
 		id := string(raw)
@@ -560,16 +590,22 @@ func (s *Server) grantFromForm(c fiber.Ctx) (Grant, string) {
 		}
 	}
 	if len(grant.Devices) == 0 {
+		if s.tenants != nil {
+			return Grant{}, "Select at least one device."
+		}
 		return Grant{}, "Select at least one device, or allow all devices."
 	}
 	return grant, ""
 }
 
-func (s *Server) knownDeviceIDs() []string {
+func (s *Server) knownDeviceIDs(subject string) []string {
 	if s.deviceIDs == nil {
 		return nil
 	}
-	ids := s.deviceIDs()
+	ids := slices.Clone(s.deviceIDs())
+	if s.tenants != nil {
+		ids = slices.DeleteFunc(ids, func(id string) bool { return !s.tenants.Owns(subject, id) })
+	}
 	slices.Sort(ids)
 	return ids
 }
