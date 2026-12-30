@@ -269,6 +269,34 @@ func RegisterRoutes(app fiber.Router, service deviceReader) {
 	})
 }
 
+type sessionCheckKey struct{}
+
+// CheckSession installs a liveness check for cookie-authenticated sockets.
+func CheckSession(c fiber.Ctx, check func() bool) { c.Locals(sessionCheckKey{}, check) }
+
+func watchSession(conn *websocket.Conn, check func() bool, handler func(*websocket.Conn)) {
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		tick := time.NewTicker(2 * time.Second)
+		defer tick.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-tick.C:
+				if !check() {
+					conn.Close()
+					return
+				}
+			}
+		}
+	}()
+	// Wait before the adapter recycles conn.
+	defer func() { close(stop); <-done }()
+	handler(conn)
+}
+
 // Share the browser origin policy across control and audio sockets.
 func upgrade(c fiber.Ctx, handler func(*websocket.Conn)) error {
 	// Reject before the upgrade so an untrusted browser never joins the hub.
@@ -284,6 +312,10 @@ func upgrade(c fiber.Ctx, handler func(*websocket.Conn)) error {
 	if len(origins) == 0 {
 		// An empty list makes the adapter allow every origin.
 		origins = []string{"http://127.0.0.1"}
+	}
+	if check, ok := c.Locals(sessionCheckKey{}).(func() bool); ok {
+		original := handler
+		handler = func(conn *websocket.Conn) { watchSession(conn, check, original) }
 	}
 	return websocket.New(handler, websocket.Config{
 		Origins:          origins,

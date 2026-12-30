@@ -91,6 +91,8 @@ class Shared(unittest.TestCase):
             r = c.getresponse()
             raw = r.read()
             self.assertEqual(r.status, status, path)
+            if getattr(self, "unified", False) and status == 401 and path != "/mcp":
+                self.assertIsNone(r.getheader("WWW-Authenticate"))
             if cookies is not None:
                 for k, v in r.getheaders():
                     if k.lower() == "set-cookie":
@@ -210,14 +212,14 @@ class Shared(unittest.TestCase):
         if expected == 200:
             return r["result"]
 
-    def stream(self, jar):
+    def stream(self, jar, path="/portal/events"):
         sock = socket.create_connection(("127.0.0.1", self.port), timeout=8)
         self.addCleanup(sock.close)
         key = base64.b64encode(os.urandom(16)).decode()
         cookie = "; ".join(k + "=" + v for k, v in jar.items())
         sock.sendall(
             (
-                f"GET /portal/events HTTP/1.1\r\nHost: portal.example\r\nOrigin: {ORIGIN}\r\nCookie: {cookie}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+                f"GET {path} HTTP/1.1\r\nHost: portal.example\r\nOrigin: {ORIGIN}\r\nCookie: {cookie}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
             ).encode()
         )
         reader = sock.makefile("rb")
@@ -225,6 +227,8 @@ class Shared(unittest.TestCase):
         self.assertTrue(reader.readline().startswith(b"HTTP/1.1 101"))
         while reader.readline().strip():
             pass
+        if path.startswith("/ws"):
+            return reader
         header = reader.read(2)
         self.assertEqual(header[0], 129)
         self.assertEqual(
@@ -294,7 +298,13 @@ class Shared(unittest.TestCase):
             ]["next_checkpoint"],
             checkpoint,
         )
+        self.unified = True
         admin = {}
+        self.assertIn(b"Welcome back", self.request("/", cookies=admin))
+        browser = {"Sec-Fetch-Site": "same-origin"}
+        for path in ("/index.html", "/devices", "/statics/media/missing"):
+            self.request(path, headers=browser, status=401)
+        self.request("/devices", headers={"Authorization": self.basic})
         self.request("/portal", cookies=admin)
         self.request(
             "/portal/login",
@@ -308,6 +318,21 @@ class Shared(unittest.TestCase):
             {"Origin": "https://other.example"},
             403,
             admin,
+        )
+        for path in ("/index.html", "/devices", "/app/info"):
+            self.request(path, headers=browser, cookies=admin)
+            self.request(
+                path, headers={"Sec-Fetch-Site": "same-site"}, cookies=admin, status=403
+            )
+        self.request(
+            "/statics/media/missing", headers=browser, cookies=admin, status=404
+        )
+        self.request(
+            "/devices",
+            {},
+            headers={"Origin": "https://other.example"},
+            cookies=admin,
+            status=403,
         )
         guests = []
         stores = set()
@@ -338,6 +363,13 @@ class Shared(unittest.TestCase):
                 status=403,
             )
             self.request("/devices", cookies=jar, status=401)
+            for path in ("/index.html", "/devices", "/statics/media/missing", "/ws"):
+                self.request(
+                    path,
+                    headers={**browser, "Authorization": self.basic},
+                    cookies=jar,
+                    status=401,
+                )
             self.assertFalse(self.request("/portal/status", cookies=jar)["linked"])
             self.request("/portal/status?device_id=owner-slot", cookies=jar, status=400)
             cid, token = self.oauth(login, password, "main")
@@ -421,6 +453,11 @@ class Shared(unittest.TestCase):
             "/portal/admin", {"action": "revoke", "login": "bob"}, cookies=admin
         )
         self.status(guests[1][2], "main", 401)
+        owner_ws = self.stream(admin, "/ws?device_id=owner-slot")
+        stale = admin.copy()
+        self.request("/portal/signout", {}, cookies=admin, status=204)
+        self.request("/devices", headers=browser, cookies=stale, status=401)
+        self.assertIn(owner_ws.read(1), [b"", b"\x88"])
         self.stop()
         self.env = original
         refusal = subprocess.run(

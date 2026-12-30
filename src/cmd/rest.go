@@ -225,8 +225,12 @@ func buildApp(ctx context.Context, svc services) (*fiber.App, error) {
 		app.Use("/mcp/transfer", middleware.BrowserOriginGuard(), middleware.RejectCompressedBody(), portal.pool.transfer)
 		app.Hooks().OnPostShutdown(func(error) error { portal.pool.close(); return portal.registry.Close() })
 	}
+	ownerAuth := newBasicAuthMiddleware(accounts)
+	if portal != nil {
+		ownerAuth = portal.ownerAccess(ownerAuth)
+	}
 	if config.AppStaticsRequireAuth {
-		app.Use(storedStaticPrefix(), newBasicAuthMiddleware(accounts))
+		app.Use(storedStaticPrefix(), ownerAuth)
 	}
 	registerStoredStatic(app)
 
@@ -297,7 +301,7 @@ func buildApp(ctx context.Context, svc services) (*fiber.App, error) {
 
 	if len(accounts) > 0 {
 		app.Use(middleware.WebsocketQueryAuth())
-		app.Use(newBasicAuthMiddleware(accounts))
+		app.Use(ownerAuth)
 	}
 
 	// State-changing browser requests must come from a trusted origin. Routes
@@ -346,7 +350,12 @@ func buildApp(ctx context.Context, svc services) (*fiber.App, error) {
 	// Dashboard: gowa-ui is a separate project released as one HTML file;
 	// serve the runtime-downloaded copy at "/" (behind basic auth like the
 	// rest of the API surface).
-	registerUIRoute(apiGroup, ctx)
+	if portal != nil {
+		// gowa-ui strips /index.html when discovering its API and WebSocket base.
+		registerUIAt(apiGroup, ctx, "/index.html")
+	} else {
+		registerUIRoute(apiGroup, ctx)
+	}
 
 	// Device-scoped operations (header-based). This must stay the LAST
 	// registration on apiGroup: Group("") registers a root "use" route that
@@ -374,8 +383,11 @@ func buildApp(ctx context.Context, svc services) (*fiber.App, error) {
 }
 
 func registerUIRoute(apiGroup fiber.Router, ctx context.Context) {
+	registerUIAt(apiGroup, ctx, "/")
+}
+func registerUIAt(apiGroup fiber.Router, ctx context.Context, path string) {
 	if !config.AppUIEnabled {
-		apiGroup.Get("/", func(c fiber.Ctx) error {
+		apiGroup.Get(path, func(c fiber.Ctx) error {
 			return c.JSON(utils.ResponseData{
 				Status:  200,
 				Code:    "SUCCESS",
@@ -405,14 +417,20 @@ func registerUIRoute(apiGroup fiber.Router, ctx context.Context) {
 		go uiManager.StartAutoUpdate(ctx)
 	}
 
-	apiGroup.Get("/", func(c fiber.Ctx) error {
+	apiGroup.Get(path, func(c fiber.Ctx) error {
 		content, etag, ok := uiManager.Content()
 		if !ok {
 			c.Type("html")
 			return c.Send(uiasset.FallbackHTML(config.AppVersion, config.AppUIRepo))
 		}
 		quoted := `"` + etag + `"`
-		c.Set(fiber.HeaderCacheControl, "no-cache")
+		if path == "/index.html" {
+			c.Set("Cache-Control", "private, no-store")
+			c.Set("Content-Security-Policy", "frame-ancestors 'self'")
+			c.Set("X-Frame-Options", "SAMEORIGIN")
+		} else {
+			c.Set(fiber.HeaderCacheControl, "no-cache")
+		}
 		c.Set(fiber.HeaderETag, quoted)
 		if c.Get(fiber.HeaderIfNoneMatch) == quoted {
 			return c.SendStatus(fiber.StatusNotModified)

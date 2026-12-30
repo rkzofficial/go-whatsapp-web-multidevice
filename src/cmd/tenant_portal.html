@@ -1,33 +1,140 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>WhatsApp • Connected accounts</title>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Kira · WhatsApp</title>
 <style nonce="@@nonce@@">
-*{box-sizing:border-box}body{margin:0;background:#eff5f3;color:#153731;font:16px/1.5 system-ui,sans-serif}
-main{max-width:740px;margin:5vh auto;padding:22px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-header{margin-bottom:24px;font-weight:650}header b:before{content:"";display:inline-block;background:#17a67c;border-radius:50% 50% 50% 15%;width:17px;height:17px;margin-right:9px}
-article{background:white;border:1px solid #dae6e2;border-radius:18px;padding:clamp(18px,5vw,36px);margin-bottom:18px;box-shadow:0 6px 24px #143e3410}
-h1,h2{font-size:1.5rem;letter-spacing:-.04em;margin:0 0 12px}h2{font-size:1.15rem}p,small{color:#486961}
-input,button,code{border:1px solid #c9dad5;border-radius:9px;padding:11px;font:inherit}input,code{display:block;width:100%;margin:5px 0 15px}code{overflow-wrap:anywhere;background:#f3f8f6;font:14px monospace}
-button{background:#086b52;color:white;font-weight:600;cursor:pointer;border:0;padding:11px 16px}button:disabled{opacity:.55}button.alt{background:#e7f2ee;color:#075641}button.warn{color:#a63824;background:#fff1ed}
-.row{border-top:1px solid #e7efec;padding:13px 0}.row b{margin-right:auto;overflow-wrap:anywhere}summary{cursor:pointer;margin:17px 0}img{width:min(100%,320px);margin:auto;display:block}
-#notice{color:#904524}#connection{color:#076649;font-weight:600}[hidden]{display:none!important}
+*{box-sizing:border-box}
+:root{font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:#172f2c;background:#f3f6f5;--line:#dce6e3;--accent:#096d58;--muted:#536b65}
+body,h1,h2,p{margin:0}
+[hidden]{display:none!important}
+a,button,summary{cursor:pointer}
+button,input{font:inherit;border:1px solid transparent;border-radius:10px;padding:11px 16px}
+button{font-weight:600;background:var(--accent);color:white;transition:background .15s}
+button:hover{background:#065443}
+button:disabled{cursor:wait;opacity:.6}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid #40bc9999;outline-offset:3px}
+button.light{background:white;color:#24463f;border-color:var(--line)}
+.light:hover{background:#ebf6f1}
+button.link{color:var(--accent);padding:5px;background:none}
+.link:hover{text-decoration:underline}
+button.danger{background:#fff0ef;color:#a52e22}
+label{display:block;font-size:14px;font-weight:600}
+input{display:block;margin:7px 0 18px;width:100%;min-width:0;border-color:#cad8d4;background:#fcfdfd;color:inherit;font-weight:400;font-size:16px}
+input::placeholder{color:#788b86}
+h1{font-size:clamp(28px,3vw,36px);line-height:1.16;letter-spacing:-.045em}
+h2{font-size:19px;letter-spacing:-.025em}
+p,small{color:var(--muted)}
+p{margin:7px 0 20px}
+small{font-size:13px}
+.brand,.actions,.row,header,nav,.person{display:flex;align-items:center;gap:12px}
+.brand{letter-spacing:-.03em;font-weight:700;font-size:20px;white-space:nowrap}
+.brand svg{width:33px;height:33px}
+#access{min-height:100svh;display:grid;place-items:center;padding:32px;background:radial-gradient(ellipse at 12% 14%,#dceee6,transparent 58%),#f5f7f6}
+.panel{display:grid;grid-template-columns:46% 54%;width:min(960px,100%);min-height:566px;border-radius:26px;overflow:hidden;background:white;box-shadow:0 20px 80px #123a3014,0 3px 9px #123a3009}
+.hero{display:flex;flex-direction:column;justify-content:space-between;color:#fff;background:radial-gradient(ellipse at 78% 36%,#156357,transparent 60%),#0a3732;padding:40px}
+.hero p{color:#c2ddd6;margin:14px 0 2px;max-width:310px}
+.hero h2{font-size:32px;line-height:1.14;letter-spacing:-.045em}
+.art{width:100%;max-height:238px;margin:12px auto}
+.forms{align-self:center;padding:44px clamp(36px,5vw,72px)}
+.forms p{margin:12px 0 28px}
+.forms form>button{width:100%;margin-top:6px}
+.switch{text-align:center;padding-top:20px;margin-top:24px;border-top:1px solid var(--line);font-size:14px;color:var(--muted)}
+.pass{position:relative}
+.pass input{padding-right:70px}
+.pass button{position:absolute;right:10px;top:6px;font-size:14px}
+#notice{margin:0;padding:12px 16px;position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#102e29;color:#fff;border-radius:12px;z-index:5;width:max-content;max-width:92%;box-shadow:0 6px 30px #17363122}
+#notice:empty{display:none}
+header{background:white;border-bottom:1px solid var(--line);padding:12px clamp(16px,4vw,64px);justify-content:space-between;flex-wrap:wrap}
+nav{gap:5px}
+nav button{color:var(--muted);background:transparent}
+nav button:hover,nav [aria-pressed=true]{background:#e6f5ed;color:#095b48}
+.person span{max-width:24vw;overflow:hidden;text-overflow:ellipsis}
+.person button,.row button{font-size:14px;padding:8px 12px}
+#dashboard{display:block;border:0;width:100%;height:calc(100dvh - var(--top,72px));background:white}
+.content{width:min(840px,92%);margin:clamp(26px,5vw,62px) auto}
+article{margin-top:20px;background:white;border:1px solid var(--line);border-radius:18px;padding:clamp(18px,4vw,32px);box-shadow:0 3px 8px #203c3405}
+.actions,.row{flex-wrap:wrap}
+.actions input{flex:1;min-width:150px;margin:0}
+.row{padding:16px 0;border-top:1px solid var(--line);margin-top:12px}
+#status{border:0;margin:0;padding:0 0 12px}.row b{margin-right:auto;overflow-wrap:anywhere}
+.badge{display:inline-block;background:#edf2f0;color:var(--muted);border-radius:30px;padding:4px 11px;font-size:13px;font-weight:600}
+.badge[data-state=active]{color:#106545;background:#dcf6e7}
+.badge[data-state=pending]{color:#79530a;background:#fff3d6}
+code{display:block;background:#f1f6f4;border-radius:10px;padding:12px;overflow-wrap:anywhere;flex:1;min-width:180px}
+#ticket{border-top:1px solid var(--line);margin-top:22px;padding-top:12px}
+#qr{display:block;max-width:100%;margin:10px auto}
+summary{color:var(--accent);font-weight:600;margin:18px 0 8px}
+@media(max-width:720px){
+#access{padding:16px}.panel{display:block;min-height:0;border-radius:20px}.hero{padding:23px}.hero .art,.hero div:last-child{display:none}.forms{padding:32px 24px}
+header{gap:8px}.brand{font-size:17px}.brand svg{width:28px}nav{order:3;width:100%}nav button{flex:1;padding:8px}.person{gap:6px}.person span{max-width:20vw}.row{gap:7px}.row b{width:58%}.actions button{flex-grow:1}
+}
 </style></head>
-<body><main><header><b>WhatsApp / Muse</b><button class="alt" id="signout" hidden>Sign out</button></header>
-<p role="status" id="notice"></p>
-<article id="access"><h1>Sign in to your workspace</h1>
-<form id="login"><label>Username<input required name="login" autocomplete="username"></label><label>Password<input required type="password" name="password" autocomplete="current-password"></label><button>Sign in</button></form>
-<details><summary>Accept an invitation</summary><form id="enroll"><label>Username<input required name="login" autocomplete="username"></label><label>Invitation code<input name="invite" required autocomplete="off"></label><label>New password (12–72 bytes)<input type="password" required minlength="12" name="password" autocomplete="new-password"></label><button>Create account</button></form></details></article>
-<section id="admin" hidden><article><h1>Manage accounts</h1><p>Invite someone to link their own WhatsApp account. Invitations expire in 30 minutes.</p>
-<form id="invite"><label>New username<input name="login" required pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]{0,63}"></label><button>Create invitation</button></form>
-<div id="ticket" hidden><p>Share this code privately with the recipient along with their username and this page’s address. This code appears once.</p><code id="secret"></code></div></article>
-<article><h2>Members</h2><div id="members"></div><small>Revoke signs out browsers and disconnects Muse. Reset requires a new password. Disable stops the workspace.</small></article></section>
-<section id="guest" hidden><article><h1 id="welcome">Link WhatsApp</h1><p id="connection">Checking connection…</p>
-<div id="link"><p>On your phone, open WhatsApp → Linked devices → Link a device. Scan the code below.</p>
+<body>
+<svg width="0" height="0" hidden><defs>
+<symbol id="mark" viewBox="0 0 36 36"><rect width="36" height="36" rx="11" fill="#5ae3ac"/><path d="M10 9v18m0-9h5l9-9m-9 9 10 9" fill="none" stroke="#08392f" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</defs></svg>
+<p id="notice" role="status"></p>
+<main id="access" hidden>
+<div class="panel">
+<aside class="hero">
+<div class="brand"><svg aria-hidden="true"><use href="#mark"/></svg>Kira</div>
+<svg class="art" aria-hidden="true" viewBox="0 0 350 225" fill="none">
+<defs><pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#a3f3cd" opacity=".24"/></pattern></defs>
+<rect width="350" height="225" fill="url(#dots)"/>
+<g stroke="#75dfb4" opacity=".32"><circle cx="173" cy="111" r="104"/><circle cx="173" cy="111" r="80"/><path d="M5 157H75Q96 157 96 136V95M345 70H248Q222 70 222 96V126"/></g>
+<circle cx="27" cy="157" r="5" fill="#83edbf"/><circle cx="322" cy="70" r="5" fill="#83edbf"/>
+<g transform="rotate(-8 140 95)"><path fill="#e1fff0" d="M91 44h95a22 22 0 0 1 22 22v48a22 22 0 0 1-22 22h-69l-29 18 4-18a22 22 0 0 1-23-22V66a22 22 0 0 1 22-22"/><path stroke="#237b68" stroke-width="7" stroke-linecap="round" d="M96 78h79M96 98h47"/></g>
+<g transform="rotate(8 214 135)"><path fill="#59e1a8" stroke="#105046" stroke-width="5" d="M184 90h65a23 23 0 0 1 23 23v36a23 23 0 0 1-22 23l4 18-27-18h-43a23 23 0 0 1-23-23v-36a23 23 0 0 1 23-23Z"/><path d="m195 132 12 12 28-29" stroke="#0e5748" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/></g>
+</svg>
+<div><h2>WhatsApp, connected<br>to Muse.</h2><p>Link your phone and manage access to your personal workspace.</p></div>
+</aside>
+<section class="forms">
+<div id="signin">
+<h1>Welcome back</h1><p>Sign in to your WhatsApp workspace.</p>
+<form id="login">
+<label>Username<input required name="login" autocomplete="username" autocapitalize="none" placeholder="Enter your username"></label>
+<label for="pass">Password</label><div class="pass"><input id="pass" required type="password" name="password" autocomplete="current-password" placeholder="Enter your password"><button type="button" class="link" id="show">Show</button></div>
+<button type="submit">Sign in</button>
+</form>
+<div class="switch">Have an invitation? <button class="link" id="accept">Create account</button></div>
+</div>
+<div id="signup" hidden>
+<h1>Join Kira</h1><p>Use the details from your invitation.</p>
+<form id="enroll">
+<label>Username<input required name="login" autocomplete="username" autocapitalize="none"></label>
+<label>Invitation code<input name="invite" required autocomplete="off" spellcheck="false"></label>
+<label>New password<input type="password" required minlength="12" name="password" placeholder="At least 12 characters" autocomplete="new-password"></label>
+<button type="submit">Create account</button></form>
+<div class="switch"><button class="link" id="back">Back to sign in</button></div>
+</div>
+</section></div></main>
+<div id="workspace" hidden>
+<header id="top">
+<div class="brand"><svg aria-hidden="true"><use href="#mark"/></svg>Kira</div>
+<nav id="tabs" hidden><button id="home">WhatsApp</button><button id="people">Members</button></nav>
+<div class="person"><span id="identity"></span><button id="signout" class="light">Sign out</button></div>
+</header>
+<iframe title="WhatsApp dashboard" id="dashboard" hidden></iframe>
+<section id="admin" class="content" hidden>
+<h1>Members</h1><p>Each member links their own WhatsApp account and authorizes Muse separately.</p>
+<article><h2>Invite a member</h2><p>Invitations expire after 30 minutes and can be used once.</p>
+<form id="invite" class="actions"><input aria-label="New username" name="login" required pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]{0,63}" placeholder="Choose a username" autocomplete="off"><button type="submit">Create invitation</button></form>
+<div id="ticket" hidden><p>Share this code privately with the recipient along with their username and this page’s address. This code appears once.</p><div class="actions"><code id="secret"></code><button id="copy" class="light">Copy code</button></div></div></article>
+<article><h2>Manage access</h2><p id="empty">No members yet. Create your first invitation above.</p><div id="members"></div><small>Revoke signs out browsers and disconnects Muse. Reset requires a new password. Disable stops the workspace.</small></article>
+</section>
+<section id="guest" class="content" hidden>
+<h1>My workspace</h1>
+<article><div class="actions" id="status"><b>WhatsApp</b><span class="badge" id="connection">Checking connection…</span></div>
+<div id="link" hidden><p>On your phone, open WhatsApp → Linked devices → Link a device. Scan the code below.</p>
 <button id="pair">Show QR code</button><img id="qr" hidden alt="Scan with WhatsApp">
-<details><summary>Use a phone number instead</summary><form id="code"><input aria-label="Phone with country code" name="phone" type="tel" required><button>Get pairing code</button></form><code id="paircode" hidden></code></details></div>
-<div id="linked" hidden><button class="alt" id="reconnect">Reconnect</button> <button class="warn" id="logout">Unlink WhatsApp</button></div></article>
-<article><h2>Connect Muse</h2><p>Use this address for your MCP connector. Sign in with your workspace credentials and select <b>main</b>. Grant only the permissions you need.</p><code id="mcp"></code></article></section>
-</main><script nonce="@@nonce@@">
+<details><summary>Use a phone number instead</summary><form id="code" class="actions"><input aria-label="Phone with country code" name="phone" type="tel" placeholder="Phone with country code" required><button type="submit">Get pairing code</button></form><code id="paircode" hidden></code></details></div>
+<div id="linked" hidden><button class="light" id="reconnect">Reconnect</button> <button class="danger" id="logout">Unlink WhatsApp</button></div></article>
+<article><h2>Connect Muse</h2><p>Use this MCP address in Muse, sign in with your workspace credentials and select <b>main</b>. Grant only the permissions you need.</p><div class="actions"><code id="mcp"></code><button class="light" id="copyurl">Copy URL</button></div></article>
+</section></div>
+<script nonce="@@nonce@@">
 const el=id=>document.getElementById(id),note=s=>el('notice').textContent=s
 async function api(path,body){
  const opt=body?{method:'POST',headers:{'X-CSRF-Token':'@@csrf@@'},body:new URLSearchParams(body)}:{}
@@ -37,46 +144,85 @@ async function api(path,body){
  return r.headers.get('content-type')?.startsWith('image/')?r.blob():r.json()
 }
 function run(node,fn){return async ev=>{ev.preventDefault();note('');node.disabled=true;try{await fn()}catch(e){note(e.message)}finally{node.disabled=false}}}
-function form(id,fn){let f=el(id);f.onsubmit=run(f.querySelector('button'),()=>fn(Object.fromEntries(new FormData(f))))}
+function form(id,fn){let f=el(id);f.onsubmit=run(f.querySelector('[type=submit]'),()=>fn(Object.fromEntries(new FormData(f))))}
 function click(id,fn){el(id).onclick=run(el(id),fn)}
 form('login',async data=>{await api('login',data);location.reload()})
-form('enroll',async data=>{await api('enroll',data);el('enroll').reset();note('Account created. Sign in above.')})
-click('signout',async()=>{await api('signout',{});location.reload()})
+form('enroll',async data=>{await api('enroll',data);el('enroll').reset();toggle(false);el('login').elements.login.value=data.login;note('Account created. Sign in above.')})
+click('signout',async()=>{await api('signout',{});location.replace('/')})
 async function manage(action,login){
  if(action!=='invite'&&!confirm(action+' access for '+login+'?'))return
  const result=await api('admin',{action,login})
  el('ticket').hidden=!result.invite;el('secret').textContent=result.invite
- el('invite').reset();await load()
+ el('invite').reset();renderMembers((await api("me")).users)
 }
 form('invite',d=>manage('invite',d.login))
 function showStatus(s){
  el('connection').textContent=s.linked?(s.connected?'Connected':'Linked · offline'):s.connected?'Connecting…':'Waiting for a connection'
- el('link').hidden=s.linked;el('linked').hidden=!s.linked
+ el('connection').dataset.state=s.connected&&s.linked?'active':'pending';el('link').hidden=s.linked;el('linked').hidden=!s.linked
  if(s.linked){el('qr').hidden=true;el('paircode').hidden=true}
 }
 click('pair',async()=>{const b=await api('pair',{});const img=el('qr');URL.revokeObjectURL(img.src);img.src=URL.createObjectURL(b);img.hidden=false;setTimeout(()=>img.hidden=true,60000)})
 form('code',async d=>{el('paircode').textContent=(await api('code',d)).code;el('paircode').hidden=false})
 click('reconnect',async()=>{await api('reconnect',{});location.reload()})
 click('logout',async()=>{if(confirm('Unlink your WhatsApp account?')){await api('logout',{});location.reload()}})
-async function load(){
- const me=await api('me')
- el('access').hidden=true;el('signout').hidden=false
- if(me.admin){
- el('admin').hidden=false;el('members').replaceChildren()
- for(const u of me.users){
+function toggle(create){
+ el('signup').hidden=!create;el('signin').hidden=create
+ el(create?'enroll':'login').elements.login.focus()
+}
+click('accept',()=>toggle(true))
+click('back',()=>toggle(false))
+click('show',()=>{
+ const field=el('login').elements.password
+ field.type=field.type==='password'?'text':'password'
+ el('show').textContent=field.type==='password'?'Show':'Hide'
+})
+for(const [btn,id] of [['copy','secret'],['copyurl','mcp']]){
+ click(btn,async()=>{await navigator.clipboard.writeText(el(id).textContent);note('Copied');setTimeout(()=>note(''),2000)})
+}
+function tab(members){
+ el('admin').hidden=!members;el('dashboard').hidden=members
+ el('home').setAttribute('aria-pressed',!members)
+ el('people').setAttribute('aria-pressed',members)
+ if(!members&&!el('dashboard').src)el('dashboard').src='/index.html'
+ if(!members){el('ticket').hidden=true;el('secret').textContent=''}
+}
+click('home',()=>tab(false))
+click('people',async()=>{tab(true);renderMembers((await api('me')).users)})
+function renderMembers(users){
+ el('members').replaceChildren()
+ el('empty').hidden=!!users.length
+ for(const u of users){
  const row=document.createElement('div');row.className='row'
- const name=document.createElement('b');name.textContent=u.login+' · '+u.state;row.append(name)
+ const name=document.createElement('b');name.textContent=u.login;const badge=document.createElement('span');badge.className='badge';badge.dataset.state=u.state;badge.textContent=u.state;row.append(name,badge)
  for(const action of ['revoke','reset','disable']){
  if(action==='revoke'&&u.state!=='active'||action==='disable'&&u.state==='disabled')continue
- const b=document.createElement('button');b.textContent=action;b.className=action==='disable'?'warn':'alt';b.onclick=run(b,()=>manage(action,u.login));row.append(b)}
+ const b=document.createElement('button');b.textContent=action[0].toUpperCase()+action.slice(1);b.className=action==='disable'?'danger':'light';b.onclick=run(b,()=>manage(action,u.login));row.append(b)}
  el('members').append(row)}
+}
+async function load(){
+ const me=await api('me')
+ el('workspace').hidden=false
+ el('identity').textContent=me.login
+ // Refreshing a suspended tab must not expose the previous user's screen.
+ async function verify(){
+ try{const now=await api('me');if(now.login!==me.login||now.admin!==me.admin)location.replace('/')}
+ catch{location.replace('/')}
+ }
+ setInterval(verify,30000)
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)verify()})
+ if(me.admin){
+ el('tabs').hidden=false
+ new ResizeObserver(()=>document.documentElement.style.setProperty('--top',el('top').offsetHeight+'px')).observe(el('top'))
+ renderMembers(me.users)
+ tab(location.pathname.startsWith('/portal'))
  }else{
- el('guest').hidden=false;el('mcp').textContent=me.mcp;el('welcome').textContent=me.login+' · WhatsApp'
+ el('guest').hidden=false;el('mcp').textContent=me.mcp
  const ws=new WebSocket('wss://'+location.host+'/portal/events')
  ws.onmessage=e=>showStatus(JSON.parse(e.data))
  ws.onclose=()=>{note('Status disconnected. Refresh to sign in or reconnect.');el('qr').hidden=true;el('paircode').hidden=true}
  showStatus(await api('status'))
  }
 }
-load().catch(()=>{})
+window.onpageshow=e=>{if(e.persisted)location.reload()}
+load().catch(e=>{if(el('workspace').hidden)el('access').hidden=false;else note(e.message)})
 </script></body></html>

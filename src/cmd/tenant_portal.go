@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/aldinokemal/go-whatsapp-web-multidevice/pkg/tenancy"
+	hub "github.com/aldinokemal/go-whatsapp-web-multidevice/ui/websocket"
 	"github.com/gofiber/contrib/v3/websocket"
 	"github.com/gofiber/fiber/v3"
 )
@@ -45,17 +46,23 @@ func (p *tenantPortal) mount(app *fiber.App) {
 		}
 		return c.Next()
 	})
-	g.Get("/", func(c fiber.Ctx) error {
+	shell := func(c fiber.Ctx) error {
+		c.Set("Cache-Control", "private, no-store")
+		c.Set("Referrer-Policy", "no-referrer")
+		c.Set("X-Frame-Options", "DENY")
+		c.Set("X-Content-Type-Options", "nosniff")
 		csrf := c.Cookies(csrfName)
 		if len(csrf) != 26 || strings.Trim(csrf, "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567") != "" {
 			csrf = rand.Text()
 		}
 		portalCookie(c, csrfName, csrf, int(tenancy.SessionTTL.Seconds()))
 		nonce := rand.Text()
-		c.Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; img-src blob:; connect-src 'self' "+strings.Replace(p.origin, "https://", "wss://", 1)+"; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		c.Set("Content-Security-Policy", "default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; img-src blob:; frame-src 'self'; connect-src 'self' "+strings.Replace(p.origin, "https://", "wss://", 1)+"; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 		c.Type("html", "utf-8")
 		return c.SendString(strings.NewReplacer("@@nonce@@", nonce, "@@csrf@@", csrf).Replace(portalHTML))
-	})
+	}
+	app.Get("/", shell)
+	g.Get("/", shell)
 	g.Post("/enroll", func(c fiber.Ctx) error {
 		if !p.attempts.Allow() {
 			return c.SendStatus(429)
@@ -204,4 +211,34 @@ func (w *tenantWorker) status() (map[string]bool, error) {
 	var data map[string]bool
 	err = json.NewDecoder(io.LimitReader(res.Body, 1024)).Decode(&data)
 	return data, err
+}
+
+// Browser sessions and explicit API credentials are independent. Never fall
+// back to cached Basic credentials for a guest or challenge the browser.
+func (p *tenantPortal) ownerAccess(basic fiber.Handler) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		token := c.Cookies(sessionName)
+		site, origin := c.Get("Sec-Fetch-Site"), c.Get("Origin")
+		if token == "" && site == "" && origin == "" && c.Get("Authorization") != "" {
+			return basic(c)
+		}
+		c.Set("Cache-Control", "private, no-store")
+		account, err := p.registry.Resolve(token)
+		if err != nil || !account.Admin {
+			return c.SendStatus(401)
+		}
+		// Some dashboard GETs initiate actions. Require positive same-origin
+		// evidence even on reads, and an exact Origin for writes and upgrades.
+		socket := websocket.IsWebSocketUpgrade(c)
+		read := c.Method() == "GET" || c.Method() == "HEAD"
+		if (site != "" && site != "same-origin") || (origin != "" && origin != p.origin) ||
+			(origin == "" && (site != "same-origin" || !read || socket)) {
+			return c.SendStatus(403)
+		}
+		if socket {
+			session := strings.Clone(token)
+			hub.CheckSession(c, func() bool { a, e := p.registry.Resolve(session); return e == nil && a.Admin })
+		}
+		return c.Next()
+	}
 }
