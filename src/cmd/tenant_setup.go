@@ -191,7 +191,7 @@ func openPortal(dm *whatsapp.DeviceManager, accounts basicAuthAccounts) (*tenant
 			return nil, tenancy.ErrDenied
 		}
 	}
-	dm.PairAllowed = func(slot, jid string) bool { return slices.Contains(slots, slot) && reg.Bind(owner, slot, jid) == nil }
+	dm.SetPairingPolicy(func(slot, jid string) bool { return slices.Contains(slots, slot) && reg.Bind(owner, slot, jid) == nil })
 	pool := &workerPool{reg: reg, db: uri, root: root, workers: make(map[string]*tenantWorker)}
 	p := &tenantPortal{registry: reg, pool: pool, origin: strings.TrimRight(config.McpOAuthIssuerURL, "/"), slots: slots, auth: accounts, attempts: rate.NewLimiter(rate.Every(time.Second), 12)}
 	return p, nil

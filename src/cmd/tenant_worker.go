@@ -286,7 +286,7 @@ func runTenantWorker() error {
 		bind := func(slot, jid string) bool {
 			return ctx.Err() == nil && slot == guestSlot && registry.Bind(spec.Subject, slot, jid) == nil
 		}
-		dm.PairAllowed = bind
+		dm.SetPairingPolicy(bind)
 		for _, d := range dm.ListDevices() {
 			if d.ID() != guestSlot || (d.JID() != "" && !bind(guestSlot, d.JID())) {
 				return nil, tenancy.ErrDenied

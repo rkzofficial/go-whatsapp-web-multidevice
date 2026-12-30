@@ -25,9 +25,9 @@ import (
 
 // DeviceManager keeps a registry of active device instances.
 type DeviceManager struct {
-	// PairAllowed is set before the HTTP listener starts. It reserves account
+	// pairAllowed is set before the HTTP listener starts. It reserves account
 	// ownership before whatsmeow commits a new pairing.
-	PairAllowed func(string, string) bool
+	pairAllowed func(string, string) bool
 	mu          sync.RWMutex
 	purgeMu     sync.Mutex
 	devices     map[string]*DeviceInstance
@@ -814,6 +814,24 @@ func (m *DeviceManager) EnsureDefault(instance *DeviceInstance) {
 
 var errLogoutPending = errors.New("device cleanup pending: retry logout before login")
 
+// SetPairingPolicy runs once after startup reconciliation and before connect.
+// The first restored client can be adopted from a companion ID without ever
+// reaching the new-client path in EnsureClient.
+func (m *DeviceManager) SetPairingPolicy(allow func(string, string) bool) {
+	m.pairAllowed = allow
+	for _, inst := range m.ListDevices() {
+		if client := inst.GetClient(); client != nil {
+			m.installPairingPolicy(client, inst.ID())
+		}
+	}
+}
+
+func (m *DeviceManager) installPairingPolicy(client *whatsmeow.Client, slot string) {
+	if allow := m.pairAllowed; allow != nil {
+		client.PrePairCallback = func(jid types.JID, _, _ string) bool { return allow(slot, jid.ToNonAD().String()) }
+	}
+}
+
 // EnsureClient returns a device instance with an initialized WhatsApp client.
 // It lazily creates the underlying store device and registers event handlers.
 func (m *DeviceManager) EnsureClient(ctx context.Context, deviceID string) (*DeviceInstance, error) {
@@ -869,9 +887,7 @@ func (m *DeviceManager) EnsureClient(ctx context.Context, deviceID string) (*Dev
 
 	baseLogger := waLog.Stdout(fmt.Sprintf("Client-%s", deviceID), config.WhatsappLogLevel, true)
 	client := whatsmeow.NewClient(storeDevice, newFilteredLogger(baseLogger))
-	if m.PairAllowed != nil {
-		client.PrePairCallback = func(jid types.JID, _, _ string) bool { return m.PairAllowed(deviceID, jid.ToNonAD().String()) }
-	}
+	m.installPairingPolicy(client, deviceID)
 	calls := m.registerHandlers(client)
 	if err := m.applyClientProxy(client, deviceID, calls); err != nil {
 		return nil, err
