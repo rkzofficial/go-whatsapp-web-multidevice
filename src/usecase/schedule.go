@@ -47,12 +47,15 @@ type scheduleStore interface {
 }
 
 type ScheduleService struct {
-	repo       scheduleStore
-	operations map[string]scheduleOperation
-	base       domainSend.ISendUsecase
-	manager    *whatsapp.DeviceManager
-	mediaRoot  string
-	now        func() time.Time
+	// AuthorizeDispatch revalidates a shared workspace just before each send.
+	// Set once before Start. The single-owner service leaves this nil.
+	AuthorizeDispatch func(deviceID string) bool
+	repo              scheduleStore
+	operations        map[string]scheduleOperation
+	base              domainSend.ISendUsecase
+	manager           *whatsapp.DeviceManager
+	mediaRoot         string
+	now               func() time.Time
 	// newMessageID returns a fresh WhatsApp message id for an occurrence.
 	newMessageID func(ctx context.Context) string
 	once         sync.Once

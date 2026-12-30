@@ -215,6 +215,16 @@ func buildApp(ctx context.Context, svc services) (*fiber.App, error) {
 	if err != nil {
 		return nil, err
 	}
+	portal, err := openPortal(dm, accounts)
+	if err != nil {
+		return nil, err
+	}
+	if portal != nil {
+		app.Use("/portal", middleware.Recovery())
+		portal.mount(app)
+		app.Use("/mcp/transfer", middleware.BrowserOriginGuard(), middleware.RejectCompressedBody(), portal.pool.transfer)
+		app.Hooks().OnPostShutdown(func(error) error { portal.pool.close(); return portal.registry.Close() })
+	}
 	if config.AppStaticsRequireAuth {
 		app.Use(storedStaticPrefix(), newBasicAuthMiddleware(accounts))
 	}
@@ -277,7 +287,7 @@ func buildApp(ctx context.Context, svc services) (*fiber.App, error) {
 		// This route accepts only an expiring, single-file capability issued by an authenticated MCP tool.
 		svc.Deps.Transfers = uimcp.RegisterTransfers(app, mcpPath+"/transfer")
 	}
-	oauthServer, err := registerMcpOAuth(app, dm, svc.Deps, accounts)
+	oauthServer, err := registerSharedOAuth(app, dm, svc.Deps, accounts, portal)
 	if err != nil {
 		return nil, fmt.Errorf("initialize MCP OAuth: %w", err)
 	}
@@ -304,6 +314,12 @@ func buildApp(ctx context.Context, svc services) (*fiber.App, error) {
 	}
 
 	// Device management routes (no device_id required)
+	if portal != nil {
+		// The adopted inventory is immutable while sharing is enabled.
+		locked := func(c fiber.Ctx) error { return c.SendStatus(403) }
+		apiGroup.Post("/devices", locked)
+		apiGroup.Delete("/devices/:device_id", locked)
+	}
 	rest.InitRestDevice(apiGroup, svc.Device)
 
 	// App info (version, limits) for standalone UIs; no device required
@@ -351,6 +367,9 @@ func buildApp(ctx context.Context, svc services) (*fiber.App, error) {
 	rest.InitRestGroup(r, svc.Group)
 	rest.InitRestNewsletter(r, svc.Newsletter)
 	websocket.RegisterRoutes(r, svc.Device)
+	if portal != nil {
+		go portal.supervise(ctx)
+	}
 	return app, nil
 }
 

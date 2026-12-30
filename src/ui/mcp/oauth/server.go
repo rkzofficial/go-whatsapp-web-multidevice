@@ -32,6 +32,7 @@ const (
 )
 
 type Server struct {
+	accounts           Accounts
 	tenants            *tenancy.Directory
 	issuer             *url.URL
 	resource           *url.URL
@@ -78,6 +79,9 @@ func New(cfg Config, validateCredential CredentialValidator) (*Server, error) {
 	if validateCredential == nil {
 		return nil, errors.New("MCP OAuth requires a credential validator")
 	}
+	if cfg.Accounts != nil && (cfg.Tenants != nil || cfg.Usernames != nil) {
+		return nil, errors.New("conflicting account policies")
+	}
 	if cfg.Tenants != nil && cfg.DeviceIDs == nil {
 		return nil, errors.New("tenant OAuth requires a device registry")
 	}
@@ -96,6 +100,9 @@ func New(cfg Config, validateCredential CredentialValidator) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
+	if cfg.Accounts != nil {
+		store.active = cfg.Accounts.ActiveSubject
+	}
 	if cfg.Usernames != nil {
 		if err := revokeRemovedAccounts(context.Background(), store.db, cfg.Usernames); err != nil {
 			_ = store.Close()
@@ -107,6 +114,7 @@ func New(cfg Config, validateCredential CredentialValidator) (*Server, error) {
 		}
 	}
 	return &Server{
+		accounts:           cfg.Accounts,
 		tenants:            cfg.Tenants,
 		issuer:             issuer,
 		resource:           resource,
@@ -212,7 +220,7 @@ func MCPSubject(ctx context.Context) string {
 
 func (s *Server) MCPAuthMiddleware(basic CredentialValidator) fiber.Handler {
 	// Basic auth has no scoped grant and must never bypass tenant checks.
-	if s.tenants != nil {
+	if s.tenants != nil || s.accounts != nil {
 		basic = nil
 	}
 	return func(c fiber.Ctx) error {
@@ -227,7 +235,7 @@ func (s *Server) MCPAuthMiddleware(basic CredentialValidator) fiber.Handler {
 				return s.mcpUnauthorized(c, basic != nil, true)
 			}
 			grant := ParseScope(principal.Scope)
-			if s.tenants != nil {
+			if s.tenants != nil || s.accounts != nil {
 				// Intersect on every request, including legacy wildcard grants and refreshed tokens.
 				allowed := make([]string, 0)
 				for _, id := range s.knownDeviceIDs(principal.Subject) {
@@ -408,7 +416,13 @@ func (s *Server) authorizePOST(c fiber.Ctx) error {
 	if req.ConsentToken != "" {
 		return s.authorizeConsent(c, req, client)
 	}
-	if !s.validateCredential(req.Username, req.Password) || (s.tenants != nil && !s.tenants.Known(req.Username)) {
+	var ok bool
+	if s.accounts != nil {
+		req.Username, ok = s.accounts.Authenticate(req.Username, req.Password)
+	} else {
+		ok = s.validateCredential(req.Username, req.Password) && (s.tenants == nil || s.tenants.Known(req.Username))
+	}
+	if !ok {
 		return s.renderAuthorize(c, fiber.StatusUnauthorized, req, client, "Invalid username or password.")
 	}
 	token, err := s.store.issueConsent(c.Context(), consentTicket{
@@ -573,7 +587,7 @@ func (s *Server) grantFromForm(c fiber.Ctx, subject string) (Grant, string) {
 		return Grant{}, "Select at least one permission."
 	}
 	if string(args.Peek("all_devices")) == "1" {
-		if s.tenants != nil {
+		if s.tenants != nil || s.accounts != nil {
 			return Grant{}, "Select individual devices."
 		}
 		return grant, ""
@@ -590,7 +604,7 @@ func (s *Server) grantFromForm(c fiber.Ctx, subject string) (Grant, string) {
 		}
 	}
 	if len(grant.Devices) == 0 {
-		if s.tenants != nil {
+		if s.tenants != nil || s.accounts != nil {
 			return Grant{}, "Select at least one device."
 		}
 		return Grant{}, "Select at least one device, or allow all devices."
@@ -599,6 +613,9 @@ func (s *Server) grantFromForm(c fiber.Ctx, subject string) (Grant, string) {
 }
 
 func (s *Server) knownDeviceIDs(subject string) []string {
+	if s.accounts != nil {
+		return s.accounts.Slots(subject)
+	}
 	if s.deviceIDs == nil {
 		return nil
 	}

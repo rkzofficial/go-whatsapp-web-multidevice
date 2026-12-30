@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -188,4 +189,38 @@ func TestDocumentReceiptUncertainty(t *testing.T) {
 	r.finishSend("key", who, "")
 	require.Equal(t, map[string]string{"state": "unknown"}, r.documentStatus("key", who).StructuredContent)
 	require.True(t, r.documentStatus("key", transferOwner{Subject: "other"}).IsError)
+}
+
+func TestGuestTransferNamespaces(t *testing.T) {
+	a, b := fiber.New(), fiber.New()
+	for _, app := range []*fiber.App{a, b} {
+		t.Cleanup(func() { require.NoError(t, app.Shutdown()) })
+	}
+	first := RegisterTransfers(a, "/mcp/transfer")
+	second := RegisterTransfers(b, "/mcp/transfer")
+	first.TicketPrefix = "gw.first."
+	second.TicketPrefix = "gw.second."
+	payload := []byte("sample")
+	req := callReq(map[string]any{"filename": "same.pdf", "file_size": len(payload), "sha256": fmt.Sprintf("%x", sha256.Sum256(payload))})
+	issue := func(r *Transfers) string {
+		res := r.prepare(req, transferOwner{Slot: "main"})
+		require.False(t, res.IsError)
+		key := res.StructuredContent.(map[string]any)["transfer_token"].(string)
+		require.True(t, strings.HasPrefix(key, r.TicketPrefix))
+		return key
+	}
+	left, right := issue(first), issue(second)
+	check := func(app *fiber.App, key string, status int) {
+		r := httptest.NewRequest("HEAD", "/mcp/transfer", nil)
+		r.Header.Set("X-Transfer-Token", key)
+		response, err := app.Test(r)
+		require.NoError(t, err)
+		defer response.Body.Close()
+		require.Equal(t, status, response.StatusCode)
+	}
+	check(a, left, 204)
+	check(b, right, 204)
+	check(b, left, 404)
+	check(a, right, 404)
+	check(a, first.TicketPrefix+strings.TrimPrefix(right, second.TicketPrefix), 404)
 }

@@ -75,7 +75,7 @@ func Register(router fiber.Router, dm *whatsapp.DeviceManager, deps Deps) {
 			if local, ok := adaptor.LocalContextFromHTTPRequest(r); ok {
 				ctx = whatsapp.ContextWithIdempotencyKey(ctx, whatsapp.IdempotencyKeyFromContext(local))
 			}
-			if inlineMediaAuthenticated(ctx) {
+			if inlineMediaAuthenticated(ctx) || (oauth.TenantScoped(ctx) && oauth.MCPSubject(ctx) != "") {
 				ctx = context.WithValue(ctx, inlineMediaAuthKey{}, true)
 				if deps.Transfers != nil {
 					ctx = context.WithValue(ctx, transferContextKey{}, deps.Transfers)

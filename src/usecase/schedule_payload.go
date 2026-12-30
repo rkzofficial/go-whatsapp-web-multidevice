@@ -87,6 +87,9 @@ func scheduled[T any](
 }
 
 func (s *ScheduleService) dispatch(ctx context.Context, job *domainChatStorage.ScheduledSend) (response domainSend.GenericResponse, err error) {
+	if s.AuthorizeDispatch != nil && !s.AuthorizeDispatch(job.DeviceID) {
+		return response, fmt.Errorf("workspace authorization unavailable")
+	}
 	// The send usecases panic (utils.MustLogin) when a client drops between the
 	// online check and the send; that is a retryable failure, not a crash.
 	defer func() {

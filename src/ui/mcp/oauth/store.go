@@ -20,6 +20,7 @@ import (
 )
 
 type store struct {
+	active                    func(string) bool
 	db                        *sql.DB
 	activeSubjects            map[string]bool
 	maxClients                int
@@ -695,6 +696,9 @@ WHERE created_at <= $1
 }
 
 func (s *store) allowsSubject(subject string) bool {
+	if s.active != nil {
+		return s.active(subject)
+	}
 	return s.activeSubjects == nil || s.activeSubjects[subject]
 }
 

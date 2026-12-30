@@ -893,6 +893,12 @@ func initChatStorage() (*sql.DB, error) {
 }
 
 func initApp(ctx context.Context) services {
+	return initWorkspace(ctx, nil)
+}
+
+type workspaceGuard func(*sql.DB, *whatsapp.DeviceManager) (func(string) bool, error)
+
+func initWorkspace(ctx context.Context, guard workspaceGuard) services {
 	if config.AppDebug {
 		config.WhatsappLogLevel = "DEBUG"
 		logrus.SetLevel(logrus.DebugLevel)
@@ -928,9 +934,22 @@ func initApp(ctx context.Context) services {
 	app := usecase.NewAppService(dm, whatsapp.NotifyDeviceEvent)
 	send := usecase.NewSendService(repo)
 	scheduler := usecase.NewScheduleService(repo, send, dm, config.PathStorages)
+	if guard != nil {
+		scheduler.AuthorizeDispatch, err = guard(db, dm)
+		if err != nil || scheduler.AuthorizeDispatch == nil {
+			logrus.Fatal("workspace validation failed")
+		}
+	}
 	scheduler.Start(ctx)
 	blasts := usecase.NewBlastService(repo, send, dm, config.PathStorages)
-	blastDone, err := blasts.Start(ctx)
+	var blastDone <-chan struct{}
+	if guard == nil {
+		blastDone, err = blasts.Start(ctx)
+	} else {
+		done := make(chan struct{})
+		close(done)
+		blastDone = done
+	}
 	if err != nil {
 		logrus.WithError(err).Fatal("Failed to recover blast queue")
 	}

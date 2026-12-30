@@ -80,6 +80,9 @@ func mcpOAuthStorageURI() (string, error) {
 // middleware is installed so standards discovery, authorization, registration,
 // and token endpoints remain reachable by OAuth clients.
 func registerMcpOAuth(app *fiber.App, dm *whatsapp.DeviceManager, deps uimcp.Deps, accounts basicAuthAccounts) (*mcpoauth.Server, error) {
+	return registerSharedOAuth(app, dm, deps, accounts, nil)
+}
+func registerSharedOAuth(app *fiber.App, dm *whatsapp.DeviceManager, deps uimcp.Deps, accounts basicAuthAccounts, portal *tenantPortal) (*mcpoauth.Server, error) {
 	usernames := slices.Collect(maps.Keys(accounts))
 	uri, err := mcpOAuthStorageURI()
 	if err != nil {
@@ -105,13 +108,18 @@ func registerMcpOAuth(app *fiber.App, dm *whatsapp.DeviceManager, deps uimcp.Dep
 		}
 	}
 
-	oauthServer, err := mcpoauth.New(mcpoauth.Config{
+	cfg := mcpoauth.Config{
 		IssuerURL:   config.McpOAuthIssuerURL,
 		ResourceURL: resourceURL,
 		StorageURI:  uri,
 		Usernames:   usernames,
 		DeviceIDs:   deviceIDs(dm),
-	}, accounts.validate)
+	}
+	if portal != nil {
+		cfg.Usernames = nil
+		cfg.Accounts = portal
+	}
+	oauthServer, err := mcpoauth.New(cfg, accounts.validate)
 	if err != nil {
 		return nil, err
 	}
@@ -123,6 +131,9 @@ func registerMcpOAuth(app *fiber.App, dm *whatsapp.DeviceManager, deps uimcp.Dep
 		mcpRouter = app.Group(config.AppBasePath)
 	}
 	useMcpOAuthMiddleware(mcpRouter, oauthServer.MCPAuthMiddleware(accounts.validate))
+	if portal != nil {
+		mcpRouter.Use("/mcp", portal.route)
+	}
 	uimcp.Register(mcpRouter, dm, deps)
 
 	return oauthServer, nil

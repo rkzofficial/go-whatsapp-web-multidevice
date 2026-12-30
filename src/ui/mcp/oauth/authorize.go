@@ -88,7 +88,7 @@ func (s *Server) renderAuthorize(c fiber.Ctx, status int, req authorizationReque
 	}
 	// Device IDs appear only after a verified sign-in.
 	if req.ConsentToken != "" {
-		data.TenantScoped = s.tenants != nil
+		data.TenantScoped = s.tenants != nil || s.accounts != nil
 		data.Devices = s.knownDeviceIDs(req.Username)
 		data.Scopes = scopeOptions(req.Scope)
 		if pageError != "" {

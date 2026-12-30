@@ -88,3 +88,11 @@ func TenantScoped(ctx context.Context) bool {
 	v, _ := ctx.Value(tenantScopedKey{}).(bool)
 	return v
 }
+
+// SetWorkerGrant installs a parent-validated grant on a private worker request.
+// The worker has no public listener and never accepts scopes from the browser.
+func SetWorkerGrant(c interface{ Locals(any, ...any) any }, subject string, g Grant) {
+	c.Locals(mcpSubjectKey{}, subject)
+	c.Locals(mcpGrantKey{}, g)
+	c.Locals(tenantScopedKey{}, true)
+}

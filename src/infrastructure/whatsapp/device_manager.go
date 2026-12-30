@@ -25,13 +25,16 @@ import (
 
 // DeviceManager keeps a registry of active device instances.
 type DeviceManager struct {
-	mu        sync.RWMutex
-	purgeMu   sync.Mutex
-	devices   map[string]*DeviceInstance
-	transient *DeviceInstance
-	store     *sqlstore.Container
-	keys      *sqlstore.Container
-	storage   domainChatStorage.IChatStorageRepository
+	// PairAllowed is set before the HTTP listener starts. It reserves account
+	// ownership before whatsmeow commits a new pairing.
+	PairAllowed func(string, string) bool
+	mu          sync.RWMutex
+	purgeMu     sync.Mutex
+	devices     map[string]*DeviceInstance
+	transient   *DeviceInstance
+	store       *sqlstore.Container
+	keys        *sqlstore.Container
+	storage     domainChatStorage.IChatStorageRepository
 }
 
 func NewDeviceManager(store *sqlstore.Container, keys *sqlstore.Container, chatStorageRepo domainChatStorage.IChatStorageRepository) *DeviceManager {
@@ -866,6 +869,9 @@ func (m *DeviceManager) EnsureClient(ctx context.Context, deviceID string) (*Dev
 
 	baseLogger := waLog.Stdout(fmt.Sprintf("Client-%s", deviceID), config.WhatsappLogLevel, true)
 	client := whatsmeow.NewClient(storeDevice, newFilteredLogger(baseLogger))
+	if m.PairAllowed != nil {
+		client.PrePairCallback = func(jid types.JID, _, _ string) bool { return m.PairAllowed(deviceID, jid.ToNonAD().String()) }
+	}
 	calls := m.registerHandlers(client)
 	if err := m.applyClientProxy(client, deviceID, calls); err != nil {
 		return nil, err

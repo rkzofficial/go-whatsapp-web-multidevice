@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>WhatsApp • Connected accounts</title>
+<style nonce="@@nonce@@">
+*{box-sizing:border-box}body{margin:0;background:#eff5f3;color:#153731;font:16px/1.5 system-ui,sans-serif}
+main{max-width:740px;margin:5vh auto;padding:22px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+header{margin-bottom:24px;font-weight:650}header b:before{content:"";display:inline-block;background:#17a67c;border-radius:50% 50% 50% 15%;width:17px;height:17px;margin-right:9px}
+article{background:white;border:1px solid #dae6e2;border-radius:18px;padding:clamp(18px,5vw,36px);margin-bottom:18px;box-shadow:0 6px 24px #143e3410}
+h1,h2{font-size:1.5rem;letter-spacing:-.04em;margin:0 0 12px}h2{font-size:1.15rem}p,small{color:#486961}
+input,button,code{border:1px solid #c9dad5;border-radius:9px;padding:11px;font:inherit}input,code{display:block;width:100%;margin:5px 0 15px}code{overflow-wrap:anywhere;background:#f3f8f6;font:14px monospace}
+button{background:#086b52;color:white;font-weight:600;cursor:pointer;border:0;padding:11px 16px}button:disabled{opacity:.55}button.alt{background:#e7f2ee;color:#075641}button.warn{color:#a63824;background:#fff1ed}
+.row{border-top:1px solid #e7efec;padding:13px 0}.row b{margin-right:auto;overflow-wrap:anywhere}summary{cursor:pointer;margin:17px 0}img{width:min(100%,320px);margin:auto;display:block}
+#notice{color:#904524}#connection{color:#076649;font-weight:600}[hidden]{display:none!important}
+</style></head>
+<body><main><header><b>WhatsApp / Muse</b><button class="alt" id="signout" hidden>Sign out</button></header>
+<p role="status" id="notice"></p>
+<article id="access"><h1>Sign in to your workspace</h1>
+<form id="login"><label>Username<input required name="login" autocomplete="username"></label><label>Password<input required type="password" name="password" autocomplete="current-password"></label><button>Sign in</button></form>
+<details><summary>Accept an invitation</summary><form id="enroll"><label>Username<input required name="login" autocomplete="username"></label><label>Invitation code<input name="invite" required autocomplete="off"></label><label>New password (12–72 bytes)<input type="password" required minlength="12" name="password" autocomplete="new-password"></label><button>Create account</button></form></details></article>
+<section id="admin" hidden><article><h1>Manage accounts</h1><p>Invite someone to link their own WhatsApp account. Invitations expire in 30 minutes.</p>
+<form id="invite"><label>New username<input name="login" required pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]{0,63}"></label><button>Create invitation</button></form>
+<div id="ticket" hidden><p>Share this code privately with the recipient along with their username and this page’s address. This code appears once.</p><code id="secret"></code></div></article>
+<article><h2>Members</h2><div id="members"></div><small>Revoke signs out browsers and disconnects Muse. Reset requires a new password. Disable stops the workspace.</small></article></section>
+<section id="guest" hidden><article><h1 id="welcome">Link WhatsApp</h1><p id="connection">Checking connection…</p>
+<div id="link"><p>On your phone, open WhatsApp → Linked devices → Link a device. Scan the code below.</p>
+<button id="pair">Show QR code</button><img id="qr" hidden alt="Scan with WhatsApp">
+<details><summary>Use a phone number instead</summary><form id="code"><input aria-label="Phone with country code" name="phone" type="tel" required><button>Get pairing code</button></form><code id="paircode" hidden></code></details></div>
+<div id="linked" hidden><button class="alt" id="reconnect">Reconnect</button> <button class="warn" id="logout">Unlink WhatsApp</button></div></article>
+<article><h2>Connect Muse</h2><p>Use this address for your MCP connector. Sign in with your workspace credentials and select <b>main</b>. Grant only the permissions you need.</p><code id="mcp"></code></article></section>
+</main><script nonce="@@nonce@@">
+const el=id=>document.getElementById(id),note=s=>el('notice').textContent=s
+async function api(path,body){
+ const opt=body?{method:'POST',headers:{'X-CSRF-Token':'@@csrf@@'},body:new URLSearchParams(body)}:{}
+ const r=await fetch('/portal/'+path,opt)
+ if(!r.ok)throw Error(r.status===401?'Sign in again or check your credentials.':r.status===429?'Please wait before trying again.':'Request failed. Check your details and connection.')
+ if(r.status===204)return
+ return r.headers.get('content-type')?.startsWith('image/')?r.blob():r.json()
+}
+function run(node,fn){return async ev=>{ev.preventDefault();note('');node.disabled=true;try{await fn()}catch(e){note(e.message)}finally{node.disabled=false}}}
+function form(id,fn){let f=el(id);f.onsubmit=run(f.querySelector('button'),()=>fn(Object.fromEntries(new FormData(f))))}
+function click(id,fn){el(id).onclick=run(el(id),fn)}
+form('login',async data=>{await api('login',data);location.reload()})
+form('enroll',async data=>{await api('enroll',data);el('enroll').reset();note('Account created. Sign in above.')})
+click('signout',async()=>{await api('signout',{});location.reload()})
+async function manage(action,login){
+ if(action!=='invite'&&!confirm(action+' access for '+login+'?'))return
+ const result=await api('admin',{action,login})
+ el('ticket').hidden=!result.invite;el('secret').textContent=result.invite
+ el('invite').reset();await load()
+}
+form('invite',d=>manage('invite',d.login))
+function showStatus(s){
+ el('connection').textContent=s.linked?(s.connected?'Connected':'Linked · offline'):s.connected?'Connecting…':'Waiting for a connection'
+ el('link').hidden=s.linked;el('linked').hidden=!s.linked
+ if(s.linked){el('qr').hidden=true;el('paircode').hidden=true}
+}
+click('pair',async()=>{const b=await api('pair',{});const img=el('qr');URL.revokeObjectURL(img.src);img.src=URL.createObjectURL(b);img.hidden=false;setTimeout(()=>img.hidden=true,60000)})
+form('code',async d=>{el('paircode').textContent=(await api('code',d)).code;el('paircode').hidden=false})
+click('reconnect',async()=>{await api('reconnect',{});location.reload()})
+click('logout',async()=>{if(confirm('Unlink your WhatsApp account?')){await api('logout',{});location.reload()}})
+async function load(){
+ const me=await api('me')
+ el('access').hidden=true;el('signout').hidden=false
+ if(me.admin){
+ el('admin').hidden=false;el('members').replaceChildren()
+ for(const u of me.users){
+ const row=document.createElement('div');row.className='row'
+ const name=document.createElement('b');name.textContent=u.login+' · '+u.state;row.append(name)
+ for(const action of ['revoke','reset','disable']){
+ if(action==='revoke'&&u.state!=='active'||action==='disable'&&u.state==='disabled')continue
+ const b=document.createElement('button');b.textContent=action;b.className=action==='disable'?'warn':'alt';b.onclick=run(b,()=>manage(action,u.login));row.append(b)}
+ el('members').append(row)}
+ }else{
+ el('guest').hidden=false;el('mcp').textContent=me.mcp;el('welcome').textContent=me.login+' · WhatsApp'
+ const ws=new WebSocket('wss://'+location.host+'/portal/events')
+ ws.onmessage=e=>showStatus(JSON.parse(e.data))
+ ws.onclose=()=>{note('Status disconnected. Refresh to sign in or reconnect.');el('qr').hidden=true;el('paircode').hidden=true}
+ showStatus(await api('status'))
+ }
+}
+load().catch(()=>{})
+</script></body></html>

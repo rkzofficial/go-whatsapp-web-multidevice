@@ -29,6 +29,7 @@ var sensitiveKeySubstrings = []string{
 	"basic_auth",
 	"credential",
 	"private",
+	"gowa_shared_",
 }
 
 // urlScheme finds where each URL in a flat env value such as a comma-separated

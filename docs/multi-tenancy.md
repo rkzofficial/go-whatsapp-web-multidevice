@@ -2,7 +2,7 @@
 
 The goal is one HTTPS origin, one dashboard and one MCP URL. Each person uses a private login, pairs their own WhatsApp account and authorizes Muse independently. A server operator can administer accounts and still has infrastructure access. These controls protect users from other users. They do not provide end-to-end isolation from a host administrator.
 
-**Status — development only.** The first milestone supplies an ownership directory and an OAuth enforcement path tested with synthetic users. Production startup still uses the single-owner path. Do not add guests to `APP_BASIC_AUTH`. Those credentials give broad access across the existing application. Do not expose shared access until the remaining checks pass.
+**Branch status** — opt-in implementation with isolated upgrade and rollback tests. Live adoption and the first real guest pilot remain separate operations. With no shared configuration or workspace directory the server retains its original single-owner behavior. Never add guest credentials to `APP_BASIC_AUTH`. Those credentials have broad access to the application.
 
 ## 1. Device ownership and OAuth enforcement — implemented in this branch
 
@@ -13,24 +13,44 @@ The goal is one HTTPS origin, one dashboard and one MCP URL. Each person uses a 
 - Honor explicit tool arguments before headers. With neither supplied, select the only authorized registered slot if unique. Use exact slots for tenant lookups. Global phone aliases and server defaults must never choose a tenant's session.
 - Regression coverage includes a restart on a synthetic OAuth database, an existing wildcard grant, refresh, removal, consent tampering and real MCP status requests through Fiber with disconnected devices.
 
-## 2. Identity, provisioning and owner adoption
+## 2. Owner adoption and accounts
 
-- Persist tenants, non-reusable subjects, login names, account states, roles, device ownership, paired account bindings and revocation generations in SQLite and PostgreSQL. Use transactions and uniqueness constraints. Keep login names separate from stable subjects.
-- Add invitation-only enrollment, password hashing using a maintained password library, login throttling, short-lived secure browser sessions, CSRF defenses and sign-out. Administrative actions include inviting, disabling, resetting credentials and revoking access. Administration grants no implicit access to another person's chats.
-- Provide a read-only migration preview. Require an explicit mapping from the existing owner subject to existing slots. Preserve slot names, the linked session, account storage key, OAuth issuer, resource URL, client registrations and token store. Reject ambiguous ownership. Quarantine unassigned slots.
-- Once enabled, missing policy data must prevent startup or deny access. Never silently revert to legacy access. Disablement must invalidate cookies, OAuth grants, pending consent, transfer tickets and live connections. Never reassign a slot or subject across tenants. Revoke old grants on re-pairing to a different account.
+Keep one server replica on a Unix host. Preserve the working directory, storage mounts, owner credential, slot names, WhatsApp device store, OAuth store, issuer and resource URL. Use the same environment and paths for the setup command and the server. Pass the following as process environment variables through the service manager.
 
-## 3. Dashboard, pairing and all request transports
+| Variable | Meaning |
+| --- | --- |
+| `GOWA_SHARED_OWNER` | Exact existing Basic Auth username. It must be the only owner. |
+| `GOWA_SHARED_SLOTS` | Exact comma-separated owner inventory, e.g. `main`. |
+| `GOWA_SHARED_DATABASE` | Optional private PostgreSQL URI for an empty dedicated registry. Defaults to SQLite under `storages/workspaces`. Protect any URI with credentials as a secret. |
 
-- Provide an admin user list and tenant-scoped pairing screen. Coordinate the separate dashboard build or serve a dedicated embedded onboarding page. Only the owner may obtain a pairing QR or code, view device details, reconnect or log out.
-- Enforce identity before every REST and WebSocket lookup, including device management, device lists, voice media, browser event fan-out, app metrics and Chatwoot administration. Reject unauthorized selectors uniformly. Resolve the owner again on long-lived operations. Prevent duplicate account bindings even if the same phone pairs in another slot.
-- Separate tenant sign-in from the legacy Basic Auth list. Do not mount a tenant surface while global Basic Auth, public statics or alternative routes can bypass policy. Keep existing MCP scope checks in addition to ownership checks.
+Require a root HTTPS OAuth issuer and its /mcp resource, MCP and OAuth enabled, protected statics and authentication enabled. Disable debug logging and Chatwoot. Serve only through HTTPS, forward WebSocket upgrades and keep request bodies, cookies, authorization and transfer headers out of proxy logs. Keep the workspace directory private and persistent. Do not expose this tree through a file server.
 
-## 4. Data and background work
+Before changing production, run the candidate against a consistent offline copy in an isolated environment. The first command checks owner slot metadata without starting WhatsApp, HTTP or background workers. Review counts. The second creates the registry, reserves paired accounts and pins the registry identity and owner inventory. Run it once during adoption. The third starts the service.
 
-- Scope storage by tenant and canonical paired account. Retain existing WhatsApp account keys inside each tenant boundary. Cover contacts, search, media paths, cached downloads, QR files, scheduled uploads, idempotency keys, checkpoints, transfers and object storage. Authorize every byte request and restrict server-side URL fetches.
-- Scope scheduled sends, blasts, webhooks, Chatwoot, notification streams and retries. Revalidate tenant status, ownership and account generation immediately before execution. Cancel stale work. Prevent global integrations from receiving guest events.
-- Test with identical synthetic message IDs, file names and idempotency keys across tenants. Check HTTP, tool, storage and event results. Verify deletion and revocation affect only the intended tenant. Keep logs free of credentials, QR material and private content.
+```sh
+./gowa tenant-init
+./gowa tenant-init --apply
+./gowa rest
+```
+
+A missing or mismatched policy blocks shared startup. The shared server locks owner slot creation and removal. A different phone requires a new workspace. The first successful reservation in whatsmeow's `PrePairCallback` pins the canonical account even if the final pairing handshake later fails. Retry with that same account. Existing owners retain their original subject and refresh-token chain. Basic authentication on MCP is disabled in shared mode. The legacy dashboard and REST API remain owner-only.
+
+## 3. Invitation and pairing
+
+1. The operator signs in at `/portal` with the existing owner credentials. Create an invitation and share the username, portal URL and one-time code privately. The code expires after 30 minutes.
+2. The guest opens **Accept an invitation**, enters the code and chooses a password. Sign in, then use **Show QR code** or phone pairing. Only scan with the intended WhatsApp account. Check the connected status.
+3. In the guest's Muse account add the same HTTPS MCP URL ending in `/mcp`. Use OAuth with a separate registration or the connector's supported public client flow. Sign in as the guest and grant only the required scopes for `main`. Never copy an owner's tokens, private client credentials or connector files.
+4. Start with read-only status. Check the owner independently before enabling any automation. No message or test send is needed.
+
+Guest passwords use bcrypt. Browser sessions expire after four hours. The portal uses Secure, HttpOnly, SameSite=Strict cookies, origin and CSRF checks and a login rate limiter. Sign out ends the browser session. **Revoke** rotates the guest subject, closes their worker and invalidates existing sessions, pending consent, bearer grants and transfers. The same password can sign back in. **Reset** also requires a new invitation and password. **Disable** stops access until an operator resets the account. These actions preserve workspace data and invalidate pending scheduled work on the next start. A send already handed to WhatsApp cannot be recalled. A reset code controls access to the existing workspace. Give it only to the same verified person.
+
+## 4. Isolation model
+
+The parent serves the owner and verifies grants. An authenticated guest goes to a separate process of the same binary over a private Unix socket. Caller headers cannot select a worker or inject a grant. A guest can use only the portal, its linked-status WebSocket, OAuth, scoped MCP and expiring transfer capabilities. A transfer token authorizes byte access by itself. Protect it like a password.
+
+Each active guest consumes one worker process, separate SQLite WhatsApp and application stores, local files, journal, idempotency state and scheduler. PostgreSQL is supported for the registry independently of those stores. Guest workers receive no owner integration settings. They expose no public port, general REST API, Blast, Chatwoot, public media, S3 or operator webhooks. A worker checks its subject and account binding before scheduled dispatch. The parent monitors workers and restarts active ones. The dashboard uses `Login`, `LoginWithCode` and `Status` for the private slot. DeviceManager.EnsureClient installs the pairing callback before the client connects.
+
+This is application isolation for invited users. Workers share the host OS user and host resources. Operators with host or reset access are trusted. Use separate VMs for hostile workloads. A shared registry does not make this a multi-replica service.
 
 ## 5. Rollout gates
 
@@ -50,4 +70,16 @@ go test -tags sqlite_fts5 ./...
 go vet -tags sqlite_fts5 ./...
 ```
 
-Set `GOWA_TEST_POSTGRES_URI` only to a disposable local test database for PostgreSQL checks. The tenant directory currently lives in memory. Production startup has no switch to enable it yet.
+For an offline rehearsal, use absolute paths to the candidate and optionally a previous owner-only build. The test creates a disposable directory, local HTTP listener, synthetic credentials and unpaired devices. It checks token continuity, checkpoint continuity, duplicate identifiers across guest stores, authorization, revocation, WebSocket closure, restart, missing-policy refusal and rollback to a separate owner-only snapshot.
+
+```sh
+stage=$(mktemp -d)
+go build -tags purego -o "$stage/gowa" .
+export GOWA_TEST_BINARY="$stage/gowa"
+# Optionally set GOWA_BASELINE_BINARY to the previous executable.
+python3 ../tools/test_multitenancy.py
+# Set GOWA_TEST_POSTGRES_URI only to a disposable local PostgreSQL database.
+go test -count=1 -tags purego ./pkg/tenancy ./cmd -run 'TestAccountLifecycle|TestGuestPostgresRehearsal'
+```
+
+During real rollback restore the matching owner-only state before running the previous image. A restored snapshot cannot include writes or OAuth rotations made after it was taken. Verify Muse and reconcile any pending work before resuming. Never run two live replicas against the same WhatsApp session.

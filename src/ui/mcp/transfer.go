@@ -34,9 +34,10 @@ func owner(ctx context.Context, d *whatsapp.DeviceInstance, phone string) transf
 // Each application has its own short-lived capabilities. Only the transfer
 // header grants byte access. It cannot authorize an MCP call or send a file.
 type Transfers struct {
-	entries  sync.Map
-	receipts sync.Map // token -> immutable sendReceipt, separate from byte access
-	path     string
+	TicketPrefix string
+	entries      sync.Map
+	receipts     sync.Map // token -> immutable sendReceipt, separate from byte access
+	path         string
 }
 type transfer struct {
 	sync.Mutex
@@ -62,7 +63,7 @@ func RegisterTransfers(app *fiber.App, path string) *Transfers {
 	return r
 }
 func (r *Transfers) issue(t *transfer) *mcpg.CallToolResult {
-	token := rand.Text() + rand.Text()
+	token := r.TicketPrefix + rand.Text() + rand.Text()
 	t.Lock()
 	defer t.Unlock()
 	t.expires = time.Now().Add(15 * time.Minute)

@@ -17,7 +17,16 @@ var (
 
 type CredentialValidator func(username, password string) bool
 
+// Accounts resolves changeable login names to revocable, stable grant subjects.
+// It is used only by the shared dashboard. Slots are local to a workspace.
+type Accounts interface {
+	Authenticate(login, password string) (string, bool)
+	ActiveSubject(subject string) bool
+	Slots(subject string) []string
+}
+
 type Config struct {
+	Accounts Accounts
 	// Tenants constrains OAuth only. A nil directory preserves single-owner behavior.
 	// The application must also isolate REST, dashboard, files and workers before enabling shared access.
 	Tenants     *tenancy.Directory
